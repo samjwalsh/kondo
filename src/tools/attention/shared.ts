@@ -12,6 +12,8 @@
  *   couldn't reach its servers when it was added. Plex never retries on its own.
  * - `transcode`: a file Kondo's Transcode tool failed to encode twice and won't try again
  *   on its own.
+ * - `plex-update`: a newer Plex Media Server that isn't installed (in automatic mode only once
+ *   an install failed, the setup is missing, or a night went by).
  */
 export type AttentionKind =
   | "not-found"
@@ -21,7 +23,8 @@ export type AttentionKind =
   | "health"
   | "service"
   | "unmatched"
-  | "transcode";
+  | "transcode"
+  | "plex-update";
 
 export interface AttentionItem {
   key: string;

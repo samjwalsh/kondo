@@ -1,0 +1,38 @@
+#!/bin/bash
+# Upgrades Plex Media Server, and nothing else, from Plex's apt repo.
+#
+# Installed root-owned at /usr/local/sbin/kondo-plex-update by setup.sh, which also lets Kondo's
+# user run it (and only it) with sudo. Kondo runs it in the night window when nobody's watching.
+#
+# apt only looks at Plex's repo here (its own source list, Ubuntu's ignored), so nothing else can
+# be upgraded, and a dry run first refuses anything beyond the one package.
+# Exit codes: 0 upgraded · 10 nothing newer in the repo yet · 3 refused · other = apt failed.
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+LIST=/etc/apt/kondo-plex.list
+OPTS=(
+  -o "Dir::Etc::sourcelist=$LIST"
+  -o "Dir::Etc::sourceparts=-"
+  -o "APT::Get::List-Cleanup=0"
+  -o "DPkg::Lock::Timeout=300"
+)
+
+[ -f "$LIST" ] || { echo "Missing $LIST: run setup.sh again" >&2; exit 3; }
+
+echo "Installed: $(dpkg-query -W -f='${Version}' plexmediaserver)"
+apt-get "${OPTS[@]}" -q update
+
+plan=$(apt-get "${OPTS[@]}" -s install --only-upgrade --no-install-recommends plexmediaserver)
+other=$(grep -E '^(Inst|Remv|Purg)' <<<"$plan" | grep -v '^Inst plexmediaserver ' || true)
+if [ -n "$other" ]; then
+  echo "Refusing: the upgrade would also change: $(tr '\n' ';' <<<"$other")" >&2
+  exit 3
+fi
+if ! grep -q '^Inst plexmediaserver ' <<<"$plan"; then
+  echo "Nothing newer in Plex's repo yet"
+  exit 10
+fi
+
+apt-get "${OPTS[@]}" -y -q -o Dpkg::Options::=--force-confold \
+  install --only-upgrade --no-install-recommends plexmediaserver
+echo "Now: $(dpkg-query -W -f='${Version}' plexmediaserver)"

@@ -116,6 +116,13 @@ export function parseSessions(json: SessionsResponse): PlexSession[] {
   });
 }
 
+export interface PlexRelease {
+  version: string;
+  /** Release notes, one change per line. */
+  added: string[];
+  fixed: string[];
+}
+
 export class PlexClient {
   constructor(private readonly settings: SettingsStore) {}
 
@@ -240,6 +247,40 @@ export class PlexClient {
       headers: this.headers(),
       timeoutMs: 30_000,
     });
+  }
+
+  /** The running server's version, e.g. "1.43.4.10903-e5521bd8c". */
+  async serverVersion(): Promise<string> {
+    const identity = await requestJson<{ MediaContainer?: { version?: string } }>(
+      `${this.base()}/identity`,
+      { timeoutMs: 5000 },
+    );
+    const version = identity.MediaContainer?.version;
+    if (!version) throw new Error("Plex didn't say its version");
+    return version;
+  }
+
+  /**
+   * Asks plex.tv for the newest server release (Plex's own update check, without downloading
+   * anything) and returns it. Plex can't install updates itself on Linux.
+   */
+  async latestRelease(): Promise<PlexRelease | null> {
+    await request(`${this.base()}/updater/check?download=0`, {
+      method: "PUT",
+      headers: this.headers(),
+      timeoutMs: 30_000,
+    });
+    const status = await requestJson<{
+      MediaContainer?: { Release?: { version?: string; added?: string; fixed?: string }[] };
+    }>(`${this.base()}/updater/status`, { headers: this.headers(), timeoutMs: 15_000 });
+    const release = status.MediaContainer?.Release?.[0];
+    if (!release?.version) return null;
+    const lines = (text?: string) =>
+      (text ?? "")
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean);
+    return { version: release.version, added: lines(release.added), fixed: lines(release.fixed) };
   }
 
   async test(): Promise<TestResult> {

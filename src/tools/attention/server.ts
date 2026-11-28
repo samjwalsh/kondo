@@ -1,5 +1,7 @@
 import { defineTool } from "../../server/core/tools.js";
 import { type SettingsSection, splitLines } from "../../shared/settings.js";
+import { pendingPlexUpdate } from "../plexupdate/server.js";
+import type { PlexUpdateMode } from "../plexupdate/shared.js";
 import { gaveUpFiles } from "../transcode/store.js";
 import { attentionStatus, runCheck, summaryLines } from "./check.js";
 import { AttentionStore, migrations } from "./store.js";
@@ -75,6 +77,11 @@ export default defineTool({
         ],
         plex: ctx.integrations.plex,
         transcodeFailures: () => gaveUpFiles(ctx.db),
+        plexUpdate: () =>
+          pendingPlexUpdate(
+            ctx.db,
+            String(ctx.settings.values("plexupdate").mode ?? "auto") as PlexUpdateMode,
+          ),
       });
 
     ctx.defineJob<Record<string, never>, { errors: string[] }>("check", {
@@ -97,6 +104,14 @@ export default defineTool({
     ctx.events.subscribe((event) => {
       if (event.type === "settings.changed" && event.scope === "attention") enqueue();
       // A failed encode, or one tried again, shows here without waiting for the hourly check.
+      // So is a Plex update found or installed.
+      if (
+        event.type === "job.updated" &&
+        event.job.tool === "plexupdate" &&
+        event.job.state !== "queued" &&
+        event.job.state !== "running"
+      )
+        enqueue();
       if (
         event.type === "job.updated" &&
         event.job.tool === "transcode" &&

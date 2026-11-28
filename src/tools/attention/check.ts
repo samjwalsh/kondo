@@ -30,6 +30,8 @@ export interface CheckDeps {
   plex?: Pick<PlexClient, "configured" | "unmatched">;
   /** Files the Transcode tool gave up on. */
   transcodeFailures?: () => { fileId: number; path: string; error: string | null }[];
+  /** A Plex update Sam should know about (from the Plex updates tool). */
+  plexUpdate?: () => { what: string; detail: string } | null;
   /** For tests. */
   ping?: (url: string) => Promise<void>;
   now?: () => number;
@@ -145,6 +147,16 @@ export async function runCheck(deps: CheckDeps): Promise<{ errors: string[] }> {
     );
   }
 
+  if (deps.plexUpdate) {
+    const pending = deps.plexUpdate;
+    await source("plex:update", "Plex updates", async () => {
+      const p = pending();
+      return p
+        ? [{ id: "update", kind: "plex-update" as const, app: "plex", group: "Plex", ...p }]
+        : [];
+    });
+  }
+
   for (const service of deps.services) {
     if (!service.url) {
       deps.store.reconcile(`${service.app}:up`, [], at);
@@ -192,6 +204,8 @@ export function isDue(
   if (item.kind === "service") return age >= SERVICE_GRACE_MS;
   // Kondo has already tried twice; waiting longer won't change anything.
   if (item.kind === "transcode") return true;
+  // The Plex updates tool already waited (a night, or a failed install) before listing it.
+  if (item.kind === "plex-update") return true;
   return age >= limits.stuckHours * HOUR;
 }
 
@@ -287,6 +301,7 @@ export function summaryLines(status: AttentionStatus): string[] {
       )}`,
     );
   }
+  for (const u of of("plex-update")) lines.push(`• ${u.what}: ${clip(u.detail ?? "", 80)}`);
   for (const h of of("health")) lines.push(`• ${APP_NAMES[h.app] ?? h.app}: ${clip(h.what)}`);
   for (const s of of("service")) lines.push(`• ${s.what} (${clip(s.detail ?? "", 60)})`);
   return lines;
