@@ -15,6 +15,7 @@ const KIND_LABELS: Record<AttentionKind, string> = {
   service: "Not answering",
   unmatched: "Not matched in Plex",
   transcode: "Transcode gave up",
+  "plex-update": "Plex update",
 };
 
 const checkFinished = (event: { type: string; job?: { tool: string; state: string } }) =>

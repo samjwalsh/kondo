@@ -523,6 +523,29 @@ reads "took 18h to find a download". The timing is saved with the email and show
 Request emails page, and the morning summary adds the total to each title.
 
 
+## Plex updates
+
+Plex Media Server can't update itself on Linux. Every 6 hours Kondo asks Plex for its version
+(`/identity`) and runs Plex's own update check (`PUT /updater/check?download=0`, then
+`/updater/status`) for the newest release and its notes. With mode **auto** (the default) it
+installs a newer one in the night window, once nobody has watched for `quietMinutes` (30), and
+not while Kondo is paused; *Install now* on the page skips the window but still waits for
+nobody watching.
+
+Kondo's user has no root, so a one-time `deploy/plex-update/setup.sh` (run with sudo) adds
+Plex's apt repo (`repo.plex.tv`, its v2 key checked by fingerprint) as a source list of its own,
+installs a root-owned helper `/usr/local/sbin/kondo-plex-update`, and adds one sudoers rule for
+just that helper. The helper points apt at Plex's repo only (Ubuntu's sources ignored), dry-runs
+the upgrade and refuses if anything but `plexmediaserver` would change, then upgrades it. Exit
+code 10 means the repo doesn't have the release yet (plex.tv can announce it first): not a
+failure, tried again the next night. Kondo then waits up to 5 minutes for Plex to answer on the
+new version and sends a Telegram message either way. A release is tried at most once per 12 h
+and twice in all; after that it waits for Sam.
+
+Needs a look lists an update (kind `plex-update`) at once in mode *notify*; in mode *auto*
+only when the setup is missing, an install failed, or it's still not installed 36 h after it
+was first seen. The morning summary says what was installed or failed.
+
 - **Dashboard**: one card per tool (health, what's running, next window, warnings).
 - **Transcode**: live queue (per slot, with progress and ETA) · awaiting approval ·
   library overview (by codec/status, potential savings, skipped with reasons) ·

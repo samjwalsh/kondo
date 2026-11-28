@@ -28,6 +28,7 @@ echo "==> Uploading release $release to $DEPLOY_HOST"
 ssh "$DEPLOY_HOST" "mkdir -p ~/kondo/releases/$release"
 rsync -a dist/ "$DEPLOY_HOST:kondo/releases/$release/"
 rsync -a deploy/kondo.service "$DEPLOY_HOST:kondo/releases/$release/kondo.service"
+rsync -a deploy/plex-update "$DEPLOY_HOST:kondo/releases/$release/"
 
 echo "==> Installing"
 ssh "$DEPLOY_HOST" "RELEASE='$release' NODE_VERSION='$NODE_VERSION' KONDO_PORT='$KONDO_PORT' bash -s" \
