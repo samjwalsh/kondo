@@ -1,5 +1,5 @@
 import type { Db, Migration } from "../../server/core/db.js";
-import type { Notice, NoticeStatus } from "./shared.js";
+import type { Notice, NoticeStatus, RequestTiming } from "./shared.js";
 
 export const migrations: Migration[] = [
   {
@@ -25,6 +25,11 @@ export const migrations: Migration[] = [
     version: 2,
     sql: "DELETE FROM request_notices WHERE status = 'dismissed';",
   },
+  {
+    // How long each request took, from the request to the email (JSON RequestTiming).
+    version: 3,
+    sql: "ALTER TABLE request_notices ADD COLUMN timing TEXT;",
+  },
 ];
 
 function toNotice(r: Record<string, unknown>): Notice {
@@ -38,6 +43,7 @@ function toNotice(r: Record<string, unknown>): Notice {
     user: String(r.user),
     attempts: Number(r.attempts),
     error: r.error === null || r.error === undefined ? null : String(r.error),
+    timing: typeof r.timing === "string" ? (JSON.parse(r.timing) as RequestTiming) : null,
   };
 }
 
@@ -81,6 +87,12 @@ export class RequestsStore {
         notice.attempts,
         notice.error,
       );
+  }
+
+  setTiming(requestId: number, timing: RequestTiming): void {
+    this.db
+      .prepare("UPDATE request_notices SET timing = ? WHERE request_id = ?")
+      .run(JSON.stringify(timing), requestId);
   }
 
   /** Recent notices, newest first; "before" ones (from the first check) left out. */

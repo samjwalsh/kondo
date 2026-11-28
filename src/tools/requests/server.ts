@@ -1,9 +1,11 @@
 import { defineTool } from "../../server/core/tools.js";
 import { errorMessage } from "../../server/integrations/http.js";
 import type { SettingsSection } from "../../shared/settings.js";
-import { type CheckResult, MAX_ATTEMPTS, runCheck } from "./check.js";
+import { type CheckResult, firstSeason, MAX_ATTEMPTS, runCheck } from "./check.js";
+import { duration, timingText, totalMs } from "./format.js";
 import type { RequestsStatus, WaitingRequest } from "./shared.js";
 import { migrations, RequestsStore } from "./store.js";
+import { requestTiming } from "./timing.js";
 
 export const requestsSettings: SettingsSection = {
   scope: "requests",
@@ -11,7 +13,16 @@ export const requestsSettings: SettingsSection = {
   group: "tool",
   description:
     "Emails whoever requested a film or show in Seerr once they can start watching it: a film once it's in Plex, a show once episode 1 of the first season they asked for is. Needs Seerr (with its API key), Email and Plex set up. Turn off Seerr's own email notifications so nobody gets two.",
-  fields: [{ key: "enabled", label: "Send request emails", type: "boolean", default: false }],
+  fields: [
+    { key: "enabled", label: "Send request emails", type: "boolean", default: false },
+    {
+      key: "timingTexts",
+      label: "Text me how long each one took",
+      type: "boolean",
+      default: true,
+      help: "After each email, a Telegram message with the time from the request to the email: waiting for the release, finding a download, downloading, then Plex and the email (times from Sonarr/Radarr).",
+    },
+  ],
 };
 
 const WEEK = 7 * 24 * 3_600_000;
@@ -25,7 +36,7 @@ export default defineTool({
 
   register(ctx) {
     const store = new RequestsStore(ctx.db);
-    const { seerr, email, plex } = ctx.integrations;
+    const { seerr, email, plex, sonarr, radarr, telegram } = ctx.integrations;
     const names = new Map<string, string>();
     const enabled = () => ctx.settings.values("requests").enabled === true;
     const missing = () => [
@@ -50,6 +61,25 @@ export default defineTool({
         }
         const result = await runCheck({ store, seerr, plex, email, names });
         for (const e of result.errors) job.log(e, "warn");
+        // Time each one from Sonarr/Radarr's history, and text Sam how long it took.
+        for (const { request, notice } of result.emailed) {
+          const season = request.type === "tv" ? firstSeason(request) : null;
+          const timing = await requestTiming(request, season, notice.at, { sonarr, radarr });
+          store.setTiming(notice.requestId, timing);
+          const name =
+            season === null
+              ? notice.title
+              : `${notice.title} ${season === 0 ? "specials" : `season ${season}`}`;
+          const text = timingText(name, notice.user, timing);
+          job.log(text.replaceAll("\n", " "));
+          if (ctx.settings.values("requests").timingTexts !== false && telegram.configured()) {
+            try {
+              await telegram.send(text);
+            } catch (error) {
+              job.log(`Couldn't send the Telegram message: ${errorMessage(error)}`, "warn");
+            }
+          }
+        }
         if (result.before > 0)
           job.log(`First check: ${result.before} request(s) were already ready, so no emails.`);
         return result;
@@ -147,7 +177,10 @@ export default defineTool({
       const sent = notices.filter((n) => n.status === "sent");
       const failed = notices.filter((n) => n.status === "failed").length;
       const out: string[] = [];
-      if (sent.length > 0) out.push(`Ready to watch: ${sent.map((n) => n.title).join(", ")}`);
+      const took = (n: (typeof sent)[number]) =>
+        n.timing ? ` (${duration(totalMs(n.timing))})` : "";
+      if (sent.length > 0)
+        out.push(`Ready to watch: ${sent.map((n) => `${n.title}${took(n)}`).join(", ")}`);
       if (failed > 0) out.push(`${failed} ${failed === 1 ? "email" : "emails"} failed`);
       return out;
     });

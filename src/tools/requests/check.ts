@@ -45,6 +45,8 @@ export interface CheckResult {
   before: number;
   waiting: number;
   errors: string[];
+  /** The requests emailed in this check, for timing them afterwards. */
+  emailed: { request: SeerrRequest; notice: Notice }[];
 }
 
 /** The season a show request is "ready" by: the lowest requested, specials only if alone. */
@@ -140,7 +142,14 @@ export async function readiness(
 export async function runCheck(deps: CheckDeps): Promise<CheckResult> {
   const now = deps.now ?? Date.now;
   const { store } = deps;
-  const result: CheckResult = { sent: 0, failed: 0, before: 0, waiting: 0, errors: [] };
+  const result: CheckResult = {
+    sent: 0,
+    failed: 0,
+    before: 0,
+    waiting: 0,
+    errors: [],
+    emailed: [],
+  };
   const firstCheck = store.meta("startedAt") === null;
 
   let requests: SeerrRequest[];
@@ -241,8 +250,15 @@ export async function runCheck(deps: CheckDeps): Promise<CheckResult> {
           // Same key if Kondo stops between sending and saving, so Resend won't send it twice.
           idempotencyKey: `kondo-request-${r.id}-${notice.attempts + 1}`,
         });
-        store.save({ ...notice, status: "sent", attempts: notice.attempts + 1 });
+        const sent: Notice = {
+          ...notice,
+          at: new Date(now()).toISOString(),
+          status: "sent",
+          attempts: notice.attempts + 1,
+        };
+        store.save(sent);
         result.sent++;
+        result.emailed.push({ request: r, notice: sent });
       } catch (error) {
         store.save({
           ...notice,

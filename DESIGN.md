@@ -510,6 +510,18 @@ in Plex Web (Seerr's `mediaUrl`), else to its Seerr page. Seerr's own email noti
 be switched off so nobody gets two. The Seerr address and API key are a core integration, also
 used by Needs a look (its old Seerr address setting moved there).
 
+After each email Kondo times the request (setting *Text me how long each one took*, on by
+default) and sends it on Telegram, e.g. "The Odyssey: emailed Amy 5m 12s after the request ·
+found in 18s · downloaded in 2m 28s · in Plex and emailed 2m 26s later". The steps come from
+Radarr's history for the film, or Sonarr's for episode 1 of the first requested season (any
+special for a specials-only request): the first import since the request, the grab with the
+same download id, and the other grabs since the request that never imported ("2 bad downloads
+first"). History from before the request is ignored. When the film came out at home (digital or
+disc, else cinemas) or episode 1 aired after the request and before the grab, that wait is its
+own step ("waited 41 days for episode 1 to air (12 Jan)"); otherwise a search over an hour
+reads "took 18h to find a download". The timing is saved with the email and shown on the
+Request emails page, and the morning summary adds the total to each title.
+
 
 - **Dashboard**: one card per tool (health, what's running, next window, warnings).
 - **Transcode**: live queue (per slot, with progress and ETA) · awaiting approval ·
