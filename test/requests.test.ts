@@ -3,8 +3,11 @@ import { coreMigrations, migrate, openDb } from "../src/server/core/db.js";
 import type { EmailMessage } from "../src/server/integrations/email.js";
 import type { SeerrRequest, SeerrTitle } from "../src/server/integrations/seerr.js";
 import { firstSeason, MAX_ATTEMPTS, runCheck } from "../src/tools/requests/check.js";
+import { duration, timingSteps, timingText } from "../src/tools/requests/format.js";
 import { buildMessage, firstName, readyLines } from "../src/tools/requests/message.js";
+import type { RequestTiming } from "../src/tools/requests/shared.js";
 import { migrations, RequestsStore } from "../src/tools/requests/store.js";
+import { pickDownload, requestTiming } from "../src/tools/requests/timing.js";
 import { tempDir } from "./helpers.js";
 
 const movieRequest = (id: number, mediaStatus: number): SeerrRequest => ({
@@ -244,5 +247,155 @@ describe("Seerr settings move", () => {
     migrate(db, "core", coreMigrations);
     const rows = db.prepare("SELECT scope, key, value FROM settings").all();
     expect(rows).toEqual([{ scope: "seerr", key: "url", value: '"http://seerr:5055"' }]);
+  });
+});
+
+describe("request timing", () => {
+  const timing = (over: Partial<RequestTiming>): RequestTiming => ({
+    requestedAt: "2026-11-28T15:26:00Z",
+    sentAt: "2026-11-28T15:31:12Z",
+    release: { at: "2026-11-17T00:00:00Z", what: "release" },
+    grabbedAt: "2026-11-28T15:26:18Z",
+    importedAt: "2026-11-28T15:28:46Z",
+    failedGrabs: 0,
+    alreadyHad: false,
+    error: null,
+    ...over,
+  });
+
+  it("writes durations short", () => {
+    expect(duration(4_000)).toBe("4s");
+    expect(duration(148_000)).toBe("2m 28s");
+    expect(duration(3_900_000)).toBe("1h 5m");
+    expect(duration((3 * 24 + 4) * 3_600_000)).toBe("3 days 4h");
+    expect(duration(41 * 24 * 3_600_000 + 5_000)).toBe("41 days");
+  });
+
+  it("breaks a quick film down into finding, downloading and emailing", () => {
+    expect(timingText("The Odyssey", "Amy", timing({}))).toBe(
+      [
+        "📬 The Odyssey: emailed Amy 5m 12s after the request",
+        "• found in 18s",
+        "• downloaded in 2m 28s",
+        "• in Plex and emailed 2m 26s later",
+      ].join("\n"),
+    );
+  });
+
+  it("says when the time went on waiting for the release or for episode 1 to air", () => {
+    const film = timing({
+      requestedAt: "2026-11-01T12:00:00Z",
+      grabbedAt: "2026-11-17T02:00:00Z",
+      importedAt: "2026-11-17T02:04:00Z",
+      sentAt: "2026-11-17T02:04:30Z",
+    });
+    expect(timingSteps(film)).toEqual([
+      "waited 15 days for the release (17 Nov)",
+      "found 2h after it came out",
+      "downloaded in 4m",
+      "in Plex and emailed 30s later",
+    ]);
+    const show = timing({
+      requestedAt: "2026-10-01T12:00:00Z",
+      release: { at: "2026-10-17T02:00:00Z", what: "air" },
+      grabbedAt: "2026-10-17T02:30:00Z",
+      importedAt: "2026-10-17T02:33:00Z",
+      sentAt: "2026-10-17T02:33:20Z",
+    });
+    expect(timingSteps(show)[0]).toBe("waited 15 days for episode 1 to air (17 Oct)");
+    expect(timingSteps(show)[1]).toBe("found 30m after it aired");
+  });
+
+  it("calls out a slow search and bad downloads when nothing was waited for", () => {
+    const t = timing({
+      grabbedAt: "2026-11-29T09:26:00Z",
+      importedAt: "2026-11-29T09:30:00Z",
+      sentAt: "2026-11-29T09:30:15Z",
+      failedGrabs: 2,
+    });
+    expect(timingSteps(t)[0]).toBe("took 18h to find a download (2 bad downloads first)");
+  });
+
+  it("ignores downloads from before the request and counts grabs that never imported", () => {
+    const picked = pickDownload(
+      [
+        { date: "2026-09-28T15:20:31Z", eventType: "downloadFolderImported", downloadId: "OLD" },
+        { date: "2026-09-28T15:10:46Z", eventType: "grabbed", downloadId: "OLD" },
+        { date: "2026-11-28T15:26:05Z", eventType: "grabbed", downloadId: "FAKE" },
+        { date: "2026-11-28T15:26:18Z", eventType: "grabbed", downloadId: "GOOD" },
+        { date: "2026-11-28T15:28:46Z", eventType: "downloadFolderImported", downloadId: "GOOD" },
+      ],
+      "2026-11-28T15:26:00Z",
+    );
+    expect(picked).toEqual({
+      grabbedAt: "2026-11-28T15:26:18Z",
+      importedAt: "2026-11-28T15:28:46Z",
+      failedGrabs: 1,
+      alreadyHad: false,
+    });
+    expect(
+      pickDownload(
+        [{ date: "2026-09-28T15:20:31Z", eventType: "downloadFolderImported" }],
+        "2026-11-28T15:26:00Z",
+      ),
+    ).toMatchObject({ importedAt: null, alreadyHad: true });
+  });
+
+  it("finds a show's episode 1 in Sonarr and times it", async () => {
+    const calls: string[] = [];
+    const sonarr = {
+      configured: () => true,
+      get: async <T>(path: string): Promise<T> => {
+        calls.push(path);
+        const replies: Record<string, unknown> = {
+          "/series?tvdbId=900": [{ id: 547, tvdbId: 900 }],
+          "/episode?seriesId=547&seasonNumber=2": [
+            { id: 2, episodeNumber: 2, airDateUtc: "2026-10-24T02:00:00Z" },
+            { id: 1, episodeNumber: 1, airDateUtc: "2026-10-17T02:00:00Z" },
+          ],
+          "/history/series?seriesId=547&seasonNumber=2": [
+            { date: "2026-10-17T03:00:00Z", eventType: "grabbed", downloadId: "A", episodeId: 1 },
+            {
+              date: "2026-10-17T03:05:00Z",
+              eventType: "downloadFolderImported",
+              downloadId: "A",
+              episodeId: 1,
+            },
+            {
+              date: "2026-10-24T03:05:00Z",
+              eventType: "downloadFolderImported",
+              downloadId: "B",
+              episodeId: 2,
+            },
+          ],
+        };
+        return replies[path] as T;
+      },
+    };
+    const radarr = { configured: () => false, get: sonarr.get };
+    const request: SeerrRequest = {
+      ...showRequest(3, [2]),
+      media: { tmdbId: 500, tvdbId: 900, status: 4 },
+      createdAt: "2026-10-01T00:00:00Z",
+    };
+    const t = await requestTiming(request, 2, "2026-10-17T03:05:30Z", { sonarr, radarr });
+    expect(t).toMatchObject({
+      release: { at: "2026-10-17T02:00:00Z", what: "air" },
+      grabbedAt: "2026-10-17T03:00:00Z",
+      importedAt: "2026-10-17T03:05:00Z",
+      error: null,
+    });
+    expect(calls).toHaveLength(3);
+  });
+
+  it("keeps the timing with the sent email", async () => {
+    const t = setup();
+    t.state.requests = [];
+    await t.check();
+    t.state.requests = [movieRequest(1, 5)];
+    const result = await t.check();
+    expect(result.emailed).toHaveLength(1);
+    t.store.setTiming(1, timing({}));
+    expect(t.store.get(1)?.timing).toMatchObject({ importedAt: "2026-11-28T15:28:46Z" });
   });
 });

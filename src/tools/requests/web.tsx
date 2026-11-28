@@ -4,6 +4,7 @@ import { Card, JobList } from "../../web/components.js";
 import { ago } from "../../web/format.js";
 import { useApi } from "../../web/live.js";
 import { Link } from "../../web/router.js";
+import { duration, timingSteps, totalMs } from "./format.js";
 import type { Notice, RequestsStatus, WaitingRequest } from "./shared.js";
 
 const checkFinished = (event: { type: string; job?: { tool: string; state: string } }) =>
@@ -87,6 +88,12 @@ export function RequestsPage() {
                     {n.user} · {LABEL[n.status]}
                   </span>
                 </div>
+                {n.status === "sent" && n.timing && (
+                  <p className="muted small log-detail">
+                    Took <strong>{duration(totalMs(n.timing))}</strong>:{" "}
+                    {timingSteps(n.timing).join(" · ")}
+                  </p>
+                )}
                 {(n.detail || n.error) && (
                   <p className="muted small log-detail">
                     {[n.detail, n.error && `${n.error} (try ${n.attempts})`]

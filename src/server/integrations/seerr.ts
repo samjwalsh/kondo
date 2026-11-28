@@ -43,7 +43,8 @@ export interface SeerrRequest {
   type: "movie" | "tv";
   is4k: boolean;
   createdAt: string;
-  media: { tmdbId: number; status: number };
+  /** tvdbId: Seerr's copy of the show's TheTVDB id, which Sonarr is keyed by. */
+  media: { tmdbId: number; tvdbId?: number | null; status: number };
   seasons?: { seasonNumber: number }[];
   requestedBy: { id: number; email?: string; displayName?: string };
 }

@@ -20,6 +20,26 @@ export interface Notice {
   user: string;
   attempts: number;
   error: string | null;
+  /** Sent ones: how long it took from the request to the email. */
+  timing?: RequestTiming | null;
+}
+
+/** From the request in Seerr to the email, with Sonarr/Radarr's times in between. */
+export interface RequestTiming {
+  requestedAt: string;
+  sentAt: string;
+  /** When the film came out at home (digital or disc), or episode 1 aired. */
+  release: { at: string; what: "release" | "air" } | null;
+  /** The grab of the download that was imported (null: imported by hand, or unknown). */
+  grabbedAt: string | null;
+  /** The first import since the request (null: none recorded). */
+  importedAt: string | null;
+  /** Other grabs since the request that never imported (fakes, stalled ones). */
+  failedGrabs: number;
+  /** No import since the request, but one before it: it was already downloaded. */
+  alreadyHad: boolean;
+  /** Why there's no breakdown (Sonarr/Radarr unreachable, title not found). */
+  error: string | null;
 }
 
 export interface RequestsStatus {
