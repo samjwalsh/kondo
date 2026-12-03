@@ -194,3 +194,83 @@
 .trains-about summary {
   cursor: pointer;
 }
+
+/* The line: stations top to bottom in the direction of travel. */
+.trains-line-card summary {
+  cursor: pointer;
+  list-style: revert;
+}
+.trains-line-card summary h2 {
+  display: inline;
+}
+.trains-line {
+  position: relative;
+  margin: 10px 0 4px;
+}
+.trains-line-track {
+  position: absolute;
+  left: 7px;
+  width: 4px;
+  background: var(--t-border);
+  border-radius: 2px;
+}
+.trains-line-station {
+  position: absolute;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.trains-line-dot {
+  width: 10px;
+  height: 10px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--t-surface);
+  border: 2px solid var(--t-muted);
+  box-sizing: border-box;
+}
+.trains-line-train {
+  position: absolute;
+  left: 1px;
+  width: 16px;
+  height: 16px;
+  margin-top: -8px;
+  border-radius: 50%;
+  background: var(--t-accent);
+  border: 3px solid var(--t-surface);
+  box-sizing: border-box;
+  transition: top 1s ease;
+}
+.trains-line-chip {
+  padding: 1px 8px;
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  background: var(--t-surface);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.trains-line .trains-line-chip {
+  position: absolute;
+  left: 190px;
+  transform: translateY(-50%);
+  transition: top 1s ease;
+}
+.trains-line-chip.pinned {
+  background: var(--t-accent);
+  border-color: var(--t-accent);
+  color: #fff;
+}
+.trains-line-chip.picked {
+  box-shadow: 0 0 0 2px var(--t-accent);
+}
+.trains-line-detail {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--t-surface-2);
+  border-radius: 6px;
+}

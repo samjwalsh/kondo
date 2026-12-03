@@ -370,6 +370,119 @@ function List({
   );
 }
 
+const LINE_ROW = 28;
+const LINE_OPEN_KEY = "trains.lineOpen";
+
+/**
+ * The whole stretch for one direction, top to bottom in the direction of travel,
+ * with each train on it labelled by when it left ("17:26 +8").
+ */
+function Line({
+  board,
+  direction,
+  now,
+  pinned,
+  onPin,
+}: {
+  board: TrainBoard;
+  direction: Direction;
+  now: number;
+  pinned: string | null;
+  onPin: (code: string) => void;
+}) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const last = board.stations.length - 1;
+  // Station index → row from the top: travel order.
+  const row = (index: number) => (direction === "in" ? index : last - index);
+  const stations = direction === "in" ? board.stations : [...board.stations].reverse();
+  const mine = board.journeys.filter((j) => j.direction === direction);
+  const moving = mine.filter((j) => j.leaves.done || j.position.state !== "waiting");
+  const nextUp = mine.filter((j) => !j.leaves.done && j.position.state === "waiting").slice(0, 2);
+  const detail = mine.find((j) => j.code === picked) ?? null;
+
+  const chip = (j: Journey, top?: number) => (
+    <button
+      type="button"
+      key={j.code}
+      className={[
+        "trains-line-chip",
+        lateClass(j.late),
+        j.code === pinned ? "pinned" : "",
+        j.code === picked ? "picked" : "",
+      ].join(" ")}
+      style={top === undefined ? undefined : { top }}
+      onClick={() => setPicked(picked === j.code ? null : j.code)}
+    >
+      {j.leaves.scheduled}
+      {j.late > 0 ? ` +${j.late}` : ""}
+      {j.code === pinned ? " · yours" : ""}
+    </button>
+  );
+
+  return (
+    <div>
+      {nextUp.length > 0 && (
+        <p className="trains-small trains-muted">
+          Next from {short(stations[0]?.name ?? "")}:{" "}
+          {nextUp.map((j, k) => (
+            <span key={j.code}>
+              {k > 0 && ", "}
+              {chip(j)} {until(mins(j.leaves.expected, now), now)}
+            </span>
+          ))}
+        </p>
+      )}
+      <div className="trains-line" style={{ height: stations.length * LINE_ROW }}>
+        <div
+          className="trains-line-track"
+          style={{ top: LINE_ROW / 2, height: (stations.length - 1) * LINE_ROW }}
+        />
+        {stations.map((s, k) => (
+          <div
+            key={s.code}
+            className="trains-line-station"
+            style={{ top: k * LINE_ROW, height: LINE_ROW }}
+          >
+            <span className="trains-line-dot" />
+            <span>{short(s.name)}</span>
+          </div>
+        ))}
+        {moving.map((j) => {
+          const top = row(j.position.index) * LINE_ROW + LINE_ROW / 2;
+          return (
+            <span key={j.code}>
+              <span className="trains-line-train" style={{ top }} />
+              {chip(j, top)}
+            </span>
+          );
+        })}
+      </div>
+      {moving.length === 0 && (
+        <p className="trains-small trains-muted">No trains on the way right now.</p>
+      )}
+      {detail && (
+        <div className="trains-line-detail">
+          <p className="trains-small">
+            <strong>
+              The {detail.leaves.scheduled} from {short(detail.leaves.station)}
+            </strong>{" "}
+            · {short(detail.arrives.station)} about {detail.arrives.expected} (
+            {lateText(detail.late)})
+          </p>
+          <p className="trains-small">
+            <Status j={detail} board={board} />
+          </p>
+          {detail.code !== pinned && (
+            <button type="button" onClick={() => onPin(detail.code)}>
+              I'm on this train
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- page
 
 function readPin(): string | null {
@@ -407,6 +520,9 @@ export function TrainsView({
   const [direction, setDirection] = useState<Direction>(() => (now < 14 * 60 ? "out" : "in"));
   const [pinned, setPinned] = useState<string | null>(readPin);
   const [open, setOpen] = useState<string | null>(null);
+  const [lineOpen, setLineOpen] = useState(
+    () => window.localStorage.getItem(LINE_OPEN_KEY) === "1",
+  );
 
   const pin = (code: string | null) => {
     writePin(code);
@@ -499,6 +615,22 @@ export function TrainsView({
             showLeaveHome={false}
             running
           />
+          <details
+            className="trains-card trains-line-card"
+            open={lineOpen}
+            onToggle={(e) => {
+              const isOpen = (e.currentTarget as HTMLDetailsElement).open;
+              setLineOpen(isOpen);
+              window.localStorage.setItem(LINE_OPEN_KEY, isOpen ? "1" : "0");
+            }}
+          >
+            <summary>
+              <h2>The line</h2>
+            </summary>
+            {lineOpen && (
+              <Line board={board} direction={direction} now={now} pinned={pinned} onPin={pin} />
+            )}
+          </details>
         </>
       )}
 
