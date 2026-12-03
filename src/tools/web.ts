@@ -8,6 +8,7 @@ import { IpsPage } from "./ips/web.js";
 import { MissingPage } from "./missing/web.js";
 import { PlexUpdatePage } from "./plexupdate/web.js";
 import { RequestsPage } from "./requests/web.js";
+import { TrainsPage } from "./trains/web.js";
 import { TranscodePage } from "./transcode/web.js";
 
 export const toolPages: Record<string, ComponentType> = {
@@ -18,5 +19,6 @@ export const toolPages: Record<string, ComponentType> = {
   requests: RequestsPage,
   plexupdate: PlexUpdatePage,
   ips: IpsPage,
+  trains: TrainsPage,
   diagnostics: DiagnosticsPage,
 };
