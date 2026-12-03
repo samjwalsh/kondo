@@ -1,0 +1,200 @@
+/* Trains page. Uses the host's colour variables when there are any. */
+.trains {
+  --t-muted: var(--muted, #5f6873);
+  --t-border: var(--border, #dde1e6);
+  --t-surface: var(--surface, #fff);
+  --t-surface-2: var(--surface-2, #f0f2f5);
+  --t-accent: var(--accent, #5b4bdb);
+  --t-good: var(--good, #1f7a4d);
+  --t-warn: var(--warn, #9a6200);
+  --t-bad: var(--bad, #b3261e);
+}
+.trains .good {
+  color: var(--t-good);
+}
+.trains .warn {
+  color: var(--t-warn);
+}
+.trains .bad {
+  color: var(--t-bad);
+}
+.trains-muted {
+  color: var(--t-muted);
+}
+.trains-small {
+  font-size: 0.85rem;
+}
+.trains-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.trains-head h1 {
+  margin: 0;
+}
+.trains-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 16px;
+  margin: 16px 0;
+  align-items: start;
+}
+.trains-card {
+  background: var(--t-surface);
+  border: 1px solid var(--t-border);
+  border-radius: var(--radius, 8px);
+  padding: 16px 18px;
+  min-width: 0;
+}
+.trains-card > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.trains-card h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+.trains-toggle {
+  display: inline-flex;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--t-border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.trains-toggle button {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 4px 10px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  color: inherit;
+}
+.trains-toggle button.on {
+  background: var(--t-accent);
+  color: #fff;
+}
+.trains-departures {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.trains-departures li {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--t-border);
+}
+.trains-departures li:first-child {
+  border-top: 0;
+}
+.trains-time {
+  display: flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+}
+.trains-time strong {
+  font-size: 1.1rem;
+}
+.trains-time s {
+  color: var(--t-muted);
+  font-size: 0.85rem;
+}
+
+/* The line: stations down the left, trains in the lane to their right. */
+.trains-line {
+  position: relative;
+  margin: 8px 0;
+}
+.trains-track {
+  position: absolute;
+  left: 7px;
+  width: 4px;
+  background: var(--t-border);
+  border-radius: 2px;
+}
+.trains-station {
+  position: absolute;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+}
+.trains-dot {
+  width: 10px;
+  height: 10px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--t-surface);
+  border: 2px solid var(--t-muted);
+  z-index: 1;
+}
+.trains-name {
+  white-space: nowrap;
+}
+.trains-chip {
+  position: absolute;
+  transform: translateY(-50%);
+  transition: top 1s ease;
+}
+.trains-lanes {
+  position: absolute;
+  inset: 0 0 0 170px;
+}
+.trains-lanes .trains-lanes .trains-chip.out {
+  left: 0;
+}
+.trains-lanes .trains-chip.in {
+  left: 50%;
+}
+.trains-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  background: var(--t-surface);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  cursor: pointer;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.trains-next .trains-chip {
+  max-width: none;
+}
+.trains-chip.picked {
+  box-shadow: 0 0 0 2px var(--t-accent);
+}
+.trains-eta {
+  color: var(--t-muted);
+  font-variant-numeric: tabular-nums;
+}
+.trains-arrow {
+  font-size: 0.7rem;
+}
+.trains-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  margin: 4px 0;
+}
+.trains-detail {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  background: var(--t-surface-2);
+  border-radius: 6px;
+  font-size: 0.85rem;
+}
