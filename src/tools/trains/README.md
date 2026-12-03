@@ -23,11 +23,12 @@ server that serves `new TrainService(config).get()` as JSON and a page that rend
 
 ## How the times are worked out
 
-- **Which trains:** every train on the terminus's board for the next 2 hours, plus trains at the
-  far end heading away from the terminus (they've already left it). Each one's movements are
-  read, and only trains calling at both ends are kept (cached per train per day).
+- **Which trains:** every train on the terminus's and the far end's boards (Irish Rail caps
+  boards at 90 minutes ahead). Each one's movements are read, 6 at a time, and only trains
+  calling at both ends are kept (a route is looked up once per train per day).
 - **Coming in** (towards the terminus): when it actually left the station before (Bray), plus
-  the run time (10 min). Before it gets there, its expected departure from Bray is used instead.
+  the run time (9 min: the median of 16 trains on 3 Dec 2026, 8.4–13.8). Before it gets there,
+  its expected departure from Bray is used instead.
 - **Starting at the terminus:** it can't leave before the train that forms it is in. Irish Rail
   publishes no pairing, so each departure is paired with the last train due in after the
   previous departure (at most 60 min before). Once the train is in, the departure's own
@@ -35,3 +36,12 @@ server that serves `new TrainService(config).get()` as JSON and a page that rend
   leave at the later of the timetable and (in + turnaround), and all its later stops move back by
   the same amount.
 - **Running trains:** Irish Rail's own expected times.
+
+## The page
+
+A direction toggle (towards the far end before 14:00, back after). Then a big card for the next
+train you can still catch: from the terminus, "leave home by" (door-to-platform setting) and a
+strip showing the train that forms it; from the far end, when it leaves. Below that are lists of
+the next trains and of trains already on the way. Tapping a row shows why, and "I'm on this
+train" pins it: "Your train" then shows where it is on the whole line and its remaining stops,
+until it arrives. The pin is kept in the browser (`localStorage`), so it needs no server state.
