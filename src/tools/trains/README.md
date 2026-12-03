@@ -45,3 +45,7 @@ strip showing the train that forms it; from the far end, when it leaves. Below t
 the next trains and of trains already on the way. Tapping a row shows why, and "I'm on this
 train" pins it: "Your train" then shows where it is on the whole line and its remaining stops,
 until it arrives. The pin is kept in the browser (`localStorage`), so it needs no server state.
+"The line" (closed by default, remembered in the browser) shows the whole stretch for the chosen
+direction, top to bottom in the direction of travel, with each train labelled by when it left
+("17:26 +8") and the pinned train highlighted. Tapping a train opens its details and the pin
+button.
