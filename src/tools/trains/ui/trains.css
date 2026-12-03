@@ -35,7 +35,7 @@
 }
 .trains-columns {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  max-width: 900px;
   gap: 16px;
   margin: 16px 0;
   align-items: start;
@@ -141,21 +141,6 @@
   white-space: nowrap;
 }
 .trains-chip {
-  position: absolute;
-  transform: translateY(-50%);
-  transition: top 1s ease;
-}
-.trains-lanes {
-  position: absolute;
-  inset: 0 0 0 170px;
-}
-.trains-lanes .trains-lanes .trains-chip.out {
-  left: 0;
-}
-.trains-lanes .trains-chip.in {
-  left: 50%;
-}
-.trains-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -166,12 +151,21 @@
   font-size: 0.8rem;
   white-space: nowrap;
   cursor: pointer;
-  max-width: 50%;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
-.trains-next .trains-chip {
-  max-width: none;
+.trains-lanes {
+  position: absolute;
+  inset: 0 0 0 175px;
+}
+.trains-pin {
+  position: absolute;
+  transform: translateY(-50%);
+  transition: top 1s ease;
+}
+.trains-pin.out {
+  left: 0;
+}
+.trains-pin.in {
+  left: 50%;
 }
 .trains-chip.picked {
   box-shadow: 0 0 0 2px var(--t-accent);

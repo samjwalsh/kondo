@@ -131,7 +131,12 @@ function Line({ board, filter }: { board: TrainBoard; filter: Filter }) {
     <button
       type="button"
       key={j.code}
-      className={`trains-chip ${j.direction} ${lateClass(j.late)}${picked === j.code ? " picked" : ""}`}
+      className={[
+        "trains-chip",
+        waiting ? "" : `trains-pin ${j.direction}`,
+        lateClass(j.late),
+        picked === j.code ? "picked" : "",
+      ].join(" ")}
       style={waiting ? undefined : { top: j.position.index * ROW + ROW / 2 }}
       title={`${j.code} ${j.origin} → ${j.destination}: ${j.position.label}`}
       onClick={() => setPicked(picked === j.code ? null : j.code)}
@@ -139,7 +144,7 @@ function Line({ board, filter }: { board: TrainBoard; filter: Filter }) {
       <span className="trains-arrow">{j.direction === "out" ? "▲" : "▼"}</span>
       {short(j.destination)}{" "}
       <span className="trains-eta">
-        {short(j.arrives.station)} {j.arrives.expected}
+        {j.arrives.expected}
         {j.late > 0 ? ` +${j.late}` : ""}
       </span>
     </button>
@@ -179,6 +184,10 @@ function Line({ board, filter }: { board: TrainBoard; filter: Filter }) {
           ))}
         </div>
       )}
+      <p className="trains-muted trains-small">
+        Times are when each train gets to {short(board.far)} (▲) or {short(board.terminus)} (▼), +
+        minutes late. Click a train for more.
+      </p>
       {detail && (
         <p className="trains-detail">
           <strong>
