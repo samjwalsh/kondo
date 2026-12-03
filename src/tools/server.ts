@@ -8,6 +8,7 @@ import ips from "./ips/server.js";
 import missing from "./missing/server.js";
 import plexupdate from "./plexupdate/server.js";
 import requests from "./requests/server.js";
+import trains from "./trains/server.js";
 import transcode from "./transcode/server.js";
 
 // "Needs a look" comes first, so its lines lead the morning summary.
@@ -19,5 +20,6 @@ export const tools: ToolDefinition[] = [
   requests,
   plexupdate,
   ips,
+  trains,
   diagnostics,
 ];
