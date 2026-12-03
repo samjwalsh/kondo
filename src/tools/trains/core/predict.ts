@@ -101,11 +101,12 @@ export function predict(o: PredictOptions): { stations: Station[]; journeys: Jou
   const feederName = raws.flatMap((r) => r.all).find((s) => s.code === o.feeder)?.name ?? o.feeder;
 
   // When each train coming in reaches the terminus.
-  const eta = new Map<Raw, { at: number; arrived: boolean; basis: string }>();
+  type Stage = IncomingTrain["stage"];
+  const eta = new Map<Raw, { at: number; arrived: boolean; basis: string; stage: Stage }>();
   for (const r of raws.filter((x) => x.direction === "in")) {
     const actual = t(r.end.arrival);
     if (actual !== null) {
-      eta.set(r, { at: actual, arrived: true, basis: `in at ${hhmm(actual)}` });
+      eta.set(r, { at: actual, arrived: true, basis: `in at ${hhmm(actual)}`, stage: "in" });
       continue;
     }
     const feeder = r.all.find((s) => s.code === o.feeder);
@@ -116,16 +117,23 @@ export function predict(o: PredictOptions): { stations: Station[]; journeys: Jou
         at: left + o.travelMinutes,
         arrived: false,
         basis: `left ${feederName} ${hhmm(left)} + ${o.travelMinutes} min`,
+        stage: "left-feeder",
       });
     } else if (due !== null) {
       eta.set(r, {
         at: due + o.travelMinutes,
         arrived: false,
         basis: `due to leave ${feederName} ${hhmm(due)} + ${o.travelMinutes} min`,
+        stage: "before-feeder",
       });
     } else {
       const own = t(r.end.expectedArrival) ?? t(r.end.scheduledArrival) ?? o.now;
-      eta.set(r, { at: own, arrived: false, basis: "Irish Rail's estimate" });
+      eta.set(r, {
+        at: own,
+        arrived: false,
+        basis: "Irish Rail's estimate",
+        stage: "before-feeder",
+      });
     }
   }
 
@@ -139,6 +147,7 @@ export function predict(o: PredictOptions): { stations: Station[]; journeys: Jou
     .filter((r) => r.startsAtTerminus)
     .map((r) => ({ r, sched: t(r.start.scheduledDeparture) ?? 0 }))
     .sort((a, b) => a.sched - b.sched);
+  const index = new Map(stations.map((s, i) => [s.code, i]));
   const used = new Set<Raw>();
   const formedBy = new Map<Raw, IncomingTrain | null>();
   const shift = new Map<Raw, number>();
@@ -158,6 +167,9 @@ export function predict(o: PredictOptions): { stations: Station[]; journeys: Jou
         expected: hhmm(unitIn),
         arrived: true,
         basis: "in the platform",
+        stage: "in",
+        late: 0,
+        position: null,
       };
     } else {
       const match = comingIn
@@ -173,6 +185,9 @@ export function predict(o: PredictOptions): { stations: Station[]; journeys: Jou
           expected: hhmm(e.at),
           arrived: false,
           basis: e.basis,
+          stage: e.stage,
+          late: Math.round(e.at - match.sched),
+          position: position(match.r, index, stations, terminusName, e.at, t, o.now),
         };
       }
     }
@@ -183,8 +198,6 @@ export function predict(o: PredictOptions): { stations: Station[]; journeys: Jou
       shift.set(r, leave - irish);
     }
   }
-
-  const index = new Map(stations.map((s, i) => [s.code, i]));
 
   const journeys = raws.map((r): Journey => {
     const push = shift.get(r) ?? 0;
@@ -200,6 +213,21 @@ export function predict(o: PredictOptions): { stations: Station[]; journeys: Jou
     else if (r.direction === "in") arrive = eta.get(r)?.at ?? endSched;
     else arrive = (t(r.end.expectedArrival) ?? endSched) + push;
     arrive = Math.max(arrive, leave);
+
+    const stops = r.stretch.map((s) => {
+      const sched = t(s.scheduledArrival) ?? t(s.scheduledDeparture) ?? 0;
+      const actual = t(s.arrival) ?? t(s.departure);
+      let expected = actual ?? (t(s.expectedArrival) ?? t(s.expectedDeparture) ?? sched) + push;
+      if (s === r.end) expected = arrive;
+      if (s === r.start) expected = leave;
+      return {
+        code: s.code,
+        name: s.name,
+        scheduled: hhmm(sched),
+        expected: hhmm(expected),
+        passed: actual !== null && !(s === r.start && leftAt === null),
+      };
+    });
 
     let note: string | null = null;
     if (r.startsAtTerminus && leftAt === null && !formedBy.get(r)) {
@@ -230,6 +258,8 @@ export function predict(o: PredictOptions): { stations: Station[]; journeys: Jou
         leftAt === null && hhmm(irishLeave) !== hhmm(leave) ? hhmm(irishLeave) : null,
       incoming: formedBy.get(r) ?? null,
       note,
+      stops,
+      fewerStops: r.stretch.length < stations.length,
       position: position(r, index, stations, terminusName, arrive, t, o.now),
     };
   });

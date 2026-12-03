@@ -100,6 +100,21 @@ describe("predict", () => {
       label: "Between Bray and Greystones",
     });
     expect(inbound?.arrives.expected).toBe("17:02");
+    expect(out?.incoming).toMatchObject({ stage: "left-feeder", late: 8 });
+    expect(out?.incoming?.position?.label).toBe("Between Bray and Greystones");
+    // Stops over the stretch, pushed back with the departure.
+    expect(out?.stops.map((s) => [s.code, s.expected, s.passed])).toEqual([
+      ["GSTNS", "17:06", false],
+      ["BRAY", "17:17", false],
+      ["DLKEY", "17:35", false],
+      ["PERSE", "18:01", false],
+    ]);
+    expect(inbound?.stops.map((s) => [s.code, s.expected, s.passed])).toEqual([
+      ["PERSE", "16:07", true],
+      ["DLKEY", "16:30", true],
+      ["BRAY", "16:51", true],
+      ["GSTNS", "17:02", false],
+    ]);
   });
 
   it("uses Bray's expected departure before the train gets there", () => {
@@ -110,6 +125,7 @@ describe("predict", () => {
     });
     const out = journeys.find((j) => j.code === "E937");
     expect(out?.incoming?.basis).toBe("due to leave Bray 16:51 + 10 min");
+    expect(out?.incoming?.stage).toBe("before-feeder");
     expect(out?.leaves.expected).toBe("17:05");
     expect(journeys.find((j) => j.code === "E120")?.position.label).toBe("Between Dalkey and Bray");
   });

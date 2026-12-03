@@ -1,4 +1,4 @@
-/* Trains page. Uses the host's colour variables when there are any. */
+/* Trains page. Phone first; uses the host's colour variables when there are any. */
 .trains {
   --t-muted: var(--muted, #5f6873);
   --t-border: var(--border, #dde1e6);
@@ -8,6 +8,7 @@
   --t-good: var(--good, #1f7a4d);
   --t-warn: var(--warn, #9a6200);
   --t-bad: var(--bad, #b3261e);
+  max-width: 640px;
 }
 .trains .good {
   color: var(--t-good);
@@ -17,6 +18,9 @@
 }
 .trains .bad {
   color: var(--t-bad);
+}
+.trains p {
+  margin: 4px 0;
 }
 .trains-muted {
   color: var(--t-muted);
@@ -29,50 +33,27 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  margin-bottom: 12px;
 }
 .trains-head h1 {
   margin: 0;
 }
-.trains-columns {
-  display: grid;
-  max-width: 900px;
-  gap: 16px;
-  margin: 16px 0;
-  align-items: start;
-}
-.trains-card {
-  background: var(--t-surface);
-  border: 1px solid var(--t-border);
-  border-radius: var(--radius, 8px);
-  padding: 16px 18px;
-  min-width: 0;
-}
-.trains-card > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-.trains-card h2 {
-  margin: 0;
-  font-size: 1rem;
-}
+
 .trains-toggle {
-  display: inline-flex;
-  margin: 0;
+  display: flex;
+  margin: 0 0 12px;
   padding: 0;
   border: 1px solid var(--t-border);
-  border-radius: 6px;
+  border-radius: 8px;
   overflow: hidden;
 }
 .trains-toggle button {
+  flex: 1;
   border: 0;
   border-radius: 0;
   background: transparent;
-  padding: 4px 10px;
-  font-size: 0.85rem;
+  padding: 10px 12px;
+  font-size: 1rem;
   cursor: pointer;
   color: inherit;
 }
@@ -80,131 +61,136 @@
   background: var(--t-accent);
   color: #fff;
 }
-.trains-departures {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+
+.trains-card {
+  background: var(--t-surface);
+  border: 1px solid var(--t-border);
+  border-radius: var(--radius, 8px);
+  padding: 14px 16px;
+  margin-bottom: 12px;
+  min-width: 0;
 }
-.trains-departures li {
-  display: grid;
-  grid-template-columns: 56px 1fr;
-  gap: 8px;
-  padding: 8px 0;
-  border-top: 1px solid var(--t-border);
+.trains-card h2 {
+  margin: 0 0 6px;
+  font-size: 1rem;
 }
-.trains-departures li:first-child {
-  border-top: 0;
+.trains-yours {
+  border: 2px solid var(--t-accent);
 }
-.trains-time {
-  display: flex;
-  flex-direction: column;
+.trains-big {
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
-.trains-time strong {
-  font-size: 1.1rem;
-}
-.trains-time s {
-  color: var(--t-muted);
-  font-size: 0.85rem;
+.trains-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 8px;
 }
 
-/* The line: stations down the left, trains in the lane to their right. */
-.trains-line {
+/* A stretch of line, left to right in the direction of travel. */
+.trains-strip {
   position: relative;
-  margin: 8px 0;
+  height: 46px;
+  margin: 12px 14px 4px;
 }
-.trains-track {
+.trains-strip-line {
   position: absolute;
-  left: 7px;
-  width: 4px;
-  background: var(--t-border);
-  border-radius: 2px;
-}
-.trains-station {
-  position: absolute;
+  top: 10px;
   left: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.85rem;
+  right: 0;
+  height: 3px;
+  background: var(--t-border);
 }
-.trains-dot {
-  width: 10px;
-  height: 10px;
-  margin-left: 4px;
+.trains-strip-dot {
+  position: absolute;
+  top: 6px;
+  width: 11px;
+  height: 11px;
+  margin-left: -5.5px;
   border-radius: 50%;
   background: var(--t-surface);
   border: 2px solid var(--t-muted);
-  z-index: 1;
+  box-sizing: border-box;
 }
-.trains-name {
-  white-space: nowrap;
-}
-.trains-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border: 1px solid currentColor;
-  border-radius: 12px;
-  background: var(--t-surface);
-  font-size: 0.8rem;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.trains-lanes {
+.trains-strip-name {
   position: absolute;
-  inset: 0 0 0 175px;
-}
-.trains-pin {
-  position: absolute;
-  transform: translateY(-50%);
-  transition: top 1s ease;
-}
-.trains-pin.out {
-  left: 0;
-}
-.trains-pin.in {
-  left: 50%;
-}
-@media (max-width: 600px) {
-  .trains-station {
-    font-size: 0.78rem;
-  }
-  .trains-lanes {
-    left: 150px;
-  }
-  .trains-chip {
-    font-size: 0.72rem;
-    padding: 1px 6px;
-  }
-  .trains-pin.in {
-    left: auto;
-    right: 0;
-  }
-}
-.trains-chip.picked {
-  box-shadow: 0 0 0 2px var(--t-accent);
-}
-.trains-eta {
+  top: 22px;
+  transform: translateX(-50%);
+  font-size: 0.75rem;
   color: var(--t-muted);
+  white-space: nowrap;
+}
+.trains-strip-name.start {
+  transform: translateX(-6px);
+}
+.trains-strip-name.end {
+  transform: translateX(calc(-100% + 6px));
+}
+.trains-strip-train {
+  position: absolute;
+  top: 2px;
+  width: 19px;
+  height: 19px;
+  margin-left: -9.5px;
+  border-radius: 50%;
+  background: var(--t-accent);
+  border: 3px solid var(--t-surface);
+  box-sizing: border-box;
+  transition: left 1s ease;
+}
+
+.trains-table {
+  width: 100%;
+  border-collapse: collapse;
   font-variant-numeric: tabular-nums;
 }
-.trains-arrow {
-  font-size: 0.7rem;
+.trains-table th {
+  text-align: left;
+  font-weight: normal;
+  font-size: 0.75rem;
+  color: var(--t-muted);
+  padding: 4px 6px 4px 0;
 }
-.trains-next {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.85rem;
-  margin: 4px 0;
+.trains-table td {
+  padding: 8px 6px 8px 0;
+  border-top: 1px solid var(--t-border);
+  vertical-align: top;
 }
-.trains-detail {
-  margin: 8px 0 0;
-  padding: 8px 10px;
+.trains-table tbody tr {
+  cursor: pointer;
+}
+.trains-table tr.open td {
   background: var(--t-surface-2);
-  border-radius: 6px;
-  font-size: 0.85rem;
+}
+.trains-table tr.trains-detail-row td {
+  border-top: 0;
+  background: var(--t-surface-2);
+  padding: 0 8px 10px;
+}
+
+.trains-stops {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+.trains-stops li {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 3px 0;
+}
+.trains-stops li.end {
+  font-weight: 600;
+}
+.trains-gap {
+  width: 100%;
+  color: var(--t-muted);
+  line-height: 1;
+}
+.trains-about summary {
+  cursor: pointer;
 }

@@ -1,209 +1,390 @@
 // The trains page. Plain React + ./trains.css, no Kondo imports: the host page
 // passes the board in and gets refresh requests out.
+//
+// Layout: a toggle for the direction; "your train" when one is pinned; a big card
+// for the next train you can catch (with when to leave home, for the terminus);
+// then a list of the next few and of trains already on the way.
 
-import { type ReactNode, useState } from "react";
-import type { Direction, Journey, TrainBoard } from "../core/types.js";
+import { type ReactNode, useEffect, useState } from "react";
+import type { Direction, Journey, Position, Station, TrainBoard } from "../core/types.js";
 import "./trains.css";
 
-type Filter = "both" | Direction;
+const PIN_KEY = "trains.pinned";
+const PIN_HOURS = 4;
 
+/** Minutes since midnight in Ireland. */
+function irishNow(): number {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Dublin",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date());
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  return get("hour") * 60 + get("minute") + get("second") / 60;
+}
+
+/** irishNow(), ticking every 15 s. */
+function useIrishNow(): number {
+  const [now, setNow] = useState(irishNow);
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(irishNow()), 15_000);
+    return () => window.clearInterval(id);
+  }, []);
+  return now;
+}
+
+/** "HH:MM" → minutes, moved by a day if that's nearer `now`. */
+function mins(hhmm: string, now: number): number {
+  const [h, m] = hhmm.split(":").map(Number);
+  let t = (h ?? 0) * 60 + (m ?? 0);
+  if (t - now < -720) t += 1440;
+  if (t - now > 720) t -= 1440;
+  return t;
+}
+
+const hhmm = (t: number) => {
+  const d = ((Math.round(t) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(d / 60)).padStart(2, "0")}:${String(d % 60).padStart(2, "0")}`;
+};
+
+/** "in 5 min", "now", "2 min ago". */
+function until(t: number, now: number): string {
+  const d = Math.round(t - now);
+  if (d === 0) return "now";
+  if (d < 0) return `${-d} min ago`;
+  if (d < 60) return `in ${d} min`;
+  return `in ${Math.floor(d / 60)} h ${d % 60} min`;
+}
+
+const short = (name: string) => name.replace(/^Dublin /, "");
 const lateClass = (late: number) => (late >= 5 ? "bad" : late > 0 ? "warn" : "good");
 const lateText = (late: number) =>
   late > 0 ? `${late} min late` : late < 0 ? `${-late} min early` : "on time";
 
-/** "Dublin Pearse" → "Pearse", to keep labels short. */
-const short = (name: string) => name.replace(/^Dublin /, "");
+/** A position label as part of a sentence: "is at Dalkey", "is between Bray and Greystones". */
+function where(p: Position): string {
+  const m = p.label.match(/^Not at (.+) yet(?: · (left|at) (.+))?$/);
+  if (m) {
+    return m[2]
+      ? `${m[2] === "left" ? "has left" : "is at"} ${short(m[3] ?? "")}`
+      : `isn't at ${short(m[1] ?? "")} yet`;
+  }
+  const s = p.label.replace(/Dublin /g, "");
+  return `is ${s.charAt(0).toLowerCase()}${s.slice(1)}`;
+}
 
-function Section({
-  title,
-  actions,
-  children,
+// ---------------------------------------------------------------- line strip
+
+function Strip({
+  stations,
+  from,
+  to,
+  marker,
+  markerLabel,
 }: {
-  title: string;
-  actions?: ReactNode;
-  children: ReactNode;
+  stations: Station[];
+  /** Index range of `stations` to draw, in travel order (left → right). */
+  from: number;
+  to: number;
+  /** Where the train is, on `stations`' indexes. */
+  marker: number | null;
+  markerLabel?: string;
 }) {
+  const lo = Math.max(0, Math.min(from, to));
+  const hi = Math.min(stations.length - 1, Math.max(from, to));
+  const shown = stations.slice(lo, hi + 1);
+  if (shown.length < 2) return null;
+  const reversed = from > to;
+  const pos = (i: number) => {
+    const f = (i - lo) / (hi - lo);
+    return `${(reversed ? 1 - f : f) * 100}%`;
+  };
+  const nearest = marker === null ? null : Math.round(marker);
+  const labelled = new Set([lo, hi]);
+  if (shown.length <= 4) for (let i = lo; i <= hi; i++) labelled.add(i);
+  else if (nearest !== null && Math.abs(nearest - lo) >= 2 && Math.abs(hi - nearest) >= 2) {
+    labelled.add(nearest);
+  }
+  const edge = (i: number) => {
+    const left = reversed ? hi : lo;
+    const right = reversed ? lo : hi;
+    return i === left ? "start" : i === right ? "end" : "";
+  };
   return (
-    <section className="trains-card">
-      <header>
-        <h2>{title}</h2>
-        {actions}
-      </header>
-      {children}
-    </section>
+    <div className="trains-strip">
+      <div className="trains-strip-line" />
+      {shown.map((s, k) => {
+        const i = lo + k;
+        return (
+          <div key={s.code}>
+            <span className="trains-strip-dot" style={{ left: pos(i) }} title={short(s.name)} />
+            {labelled.has(i) && (
+              <span className={`trains-strip-name ${edge(i)}`} style={{ left: pos(i) }}>
+                {short(s.name)}
+              </span>
+            )}
+          </div>
+        );
+      })}
+      {marker !== null && marker >= lo - 0.01 && marker <= hi + 0.01 && (
+        <span className="trains-strip-train" style={{ left: pos(marker) }} title={markerLabel} />
+      )}
+    </div>
   );
 }
 
-function Toggle<T extends string>({
-  value,
-  options,
-  onChange,
-}: {
-  value: T;
-  options: { value: T; label: string }[];
-  onChange: (value: T) => void;
-}) {
-  return (
-    <fieldset className="trains-toggle">
-      {options.map((o) => (
-        <button
-          type="button"
-          key={o.value}
-          aria-pressed={o.value === value}
-          className={o.value === value ? "on" : ""}
-          onClick={() => onChange(o.value)}
-        >
-          {o.label}
-        </button>
-      ))}
-    </fieldset>
-  );
-}
+// ---------------------------------------------------------------- pieces
 
-function Why({ j, board }: { j: Journey; board: TrainBoard }) {
+function Status({ j, board }: { j: Journey; board: TrainBoard }) {
+  const terminus = short(board.terminus);
+  if (j.leaves.done) return <>It {where(j.position)}.</>;
   if (!j.startsAtTerminus) {
     return (
       <>
-        Through train from {j.origin} · {j.position.label}
+        Coming from {short(j.origin)}: it {where(j.position)}.
+        {j.fewerStops ? " Doesn't stop everywhere." : ""}
       </>
     );
   }
   const i = j.incoming;
-  if (!i) return <>{j.note ?? j.position.label}</>;
-  if (i.arrived) return <>Its train came in at {i.expected}</>;
+  if (!i) return <>{j.note ?? `Its train should already be in ${terminus}.`}</>;
+  if (i.stage === "in") return <>Its train is in the platform at {terminus}.</>;
+  const running = i.late > 0 ? `, ${i.late} min late` : "";
+  if (i.stage === "left-feeder") {
+    return (
+      <>
+        Its train has left {short(board.feeder)}
+        {running} and is due in at {i.expected}. This time is firm.
+      </>
+    );
+  }
   return (
     <>
-      Waiting for {i.code} from {i.origin}: in {short(board.terminus)} ~{i.expected} ({i.basis})
+      Its train (from {short(i.origin ?? "")}){" "}
+      {i.position ? where(i.position) : "isn't on the board yet"}
+      {running}, due in at about {i.expected}. Firm once it leaves {short(board.feeder)}.
     </>
   );
 }
 
-function Departures({ board, direction }: { board: TrainBoard; direction: Direction }) {
-  const list = board.journeys.filter((j) => j.direction === direction && !j.leaves.done);
-  if (list.length === 0)
-    return <p className="trains-muted">Nothing due to leave in the next hour or so.</p>;
+function NextCard({ j, board, now }: { j: Journey; board: TrainBoard; now: number }) {
+  const leave = mins(j.leaves.expected, now);
+  const leaveHome = leave - board.driveMinutes;
+  const fromTerminus = j.direction === "out";
+  const i = j.incoming;
+  const terminusIndex = board.stations.length - 1;
   return (
-    <ul className="trains-departures">
-      {list.map((j) => (
-        <li key={j.code}>
-          <div className="trains-time">
-            <strong className={lateClass(j.lateLeaving)}>{j.leaves.expected}</strong>
-            {j.leaves.expected !== j.leaves.scheduled && <s>{j.leaves.scheduled}</s>}
-          </div>
-          <div>
-            <div>
-              <strong>{j.destination}</strong>{" "}
-              <span className={lateClass(j.lateLeaving)}>{lateText(j.lateLeaving)}</span>
-              {j.irishRailLeaves && (
-                <span className="trains-muted"> · Irish Rail says {j.irishRailLeaves}</span>
-              )}
-            </div>
-            <div className="trains-small">
-              {short(j.arrives.station)} ~{j.arrives.expected}
-              <span className="trains-muted">
-                {" "}
-                · <Why j={j} board={board} />
-              </span>
-            </div>
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-const ROW = 30;
-
-function Line({ board, filter }: { board: TrainBoard; filter: Filter }) {
-  const [picked, setPicked] = useState<string | null>(null);
-  const shown = board.journeys.filter((j) => filter === "both" || j.direction === filter);
-  const onLine = shown.filter((j) => j.position.state !== "waiting");
-  const nextOut = shown
-    .filter((j) => j.direction === "out" && j.position.state === "waiting")
-    .slice(0, 2);
-  const nextIn = shown
-    .filter((j) => j.direction === "in" && j.position.state === "waiting")
-    .slice(0, 2);
-  const detail = board.journeys.find((j) => j.code === picked) ?? null;
-  const last = board.stations.length - 1;
-
-  const chip = (j: Journey, waiting = false) => (
-    <button
-      type="button"
-      key={j.code}
-      className={[
-        "trains-chip",
-        waiting ? "" : `trains-pin ${j.direction}`,
-        lateClass(j.late),
-        picked === j.code ? "picked" : "",
-      ].join(" ")}
-      style={waiting ? undefined : { top: j.position.index * ROW + ROW / 2 }}
-      title={`${j.code} ${j.origin} → ${j.destination}: ${j.position.label}`}
-      onClick={() => setPicked(picked === j.code ? null : j.code)}
-    >
-      <span className="trains-arrow">{j.direction === "out" ? "▲" : "▼"}</span>
-      {short(j.destination)}{" "}
-      <span className="trains-eta">
-        {j.arrives.expected}
-        {j.late > 0 ? ` +${j.late}` : ""}
-      </span>
-    </button>
-  );
-
-  return (
-    <>
-      {nextIn.length > 0 && (
-        <div className="trains-next">
-          <span className="trains-muted">Next from {short(board.far)}:</span>
-          {nextIn.map((j) => (
-            <span key={j.code}>
-              {chip(j, true)}{" "}
-              <span className="trains-muted trains-small">leaves {j.leaves.expected}</span>
-            </span>
-          ))}
-        </div>
-      )}
-      <div className="trains-line" style={{ height: board.stations.length * ROW }}>
-        <div className="trains-track" style={{ top: ROW / 2, height: last * ROW }} />
-        {board.stations.map((s, i) => (
-          <div key={s.code} className="trains-station" style={{ top: i * ROW, height: ROW }}>
-            <span className="trains-dot" />
-            <span className="trains-name">{short(s.name)}</span>
-          </div>
-        ))}
-        <div className="trains-lanes">{onLine.map((j) => chip(j))}</div>
-      </div>
-      {nextOut.length > 0 && (
-        <div className="trains-next">
-          <span className="trains-muted">Next from {short(board.terminus)}:</span>
-          {nextOut.map((j) => (
-            <span key={j.code}>
-              {chip(j, true)}{" "}
-              <span className="trains-muted trains-small">leaves ~{j.leaves.expected}</span>
-            </span>
-          ))}
-        </div>
-      )}
+    <section className="trains-card trains-next">
       <p className="trains-muted trains-small">
-        Times are when each train gets to {short(board.far)} (▲) or {short(board.terminus)} (▼), +
-        minutes late. Click a train for more.
+        The {j.leaves.scheduled} to {short(j.destination)}
+        {j.fewerStops ? " · fewer stops" : ""}
       </p>
-      {detail && (
-        <p className="trains-detail">
-          <strong>
-            {detail.code} {detail.origin} → {detail.destination}
-          </strong>
-          <br />
-          {detail.position.label}. Leaves {short(detail.leaves.station)}{" "}
-          {detail.leaves.done ? "left" : "~"}
-          {detail.leaves.expected} (timetable {detail.leaves.scheduled}),{" "}
-          {short(detail.arrives.station)} ~{detail.arrives.expected} (timetable{" "}
-          {detail.arrives.scheduled},{" "}
-          <span className={lateClass(detail.late)}>{lateText(detail.late)}</span>).
-        </p>
+      {fromTerminus && board.driveMinutes > 0 ? (
+        <>
+          <p className="trains-big">
+            {leaveHome - now <= 0 ? (
+              "Leave home now"
+            ) : (
+              <>
+                Leave home by <span className={lateClass(j.lateLeaving)}>{hhmm(leaveHome)}</span>
+              </>
+            )}
+          </p>
+          <p className="trains-muted">
+            {leaveHome - now > 0 ? `${until(leaveHome, now)} · ` : ""}train leaves about{" "}
+            {j.leaves.expected} ({lateText(j.lateLeaving)}) · {short(j.arrives.station)} about{" "}
+            {j.arrives.expected}
+          </p>
+        </>
+      ) : (
+        <>
+          <p className="trains-big">
+            Leaves {short(j.leaves.station)}{" "}
+            <span className={lateClass(j.lateLeaving)}>{j.leaves.expected}</span>
+          </p>
+          <p className="trains-muted">
+            {until(leave, now)} · {lateText(j.lateLeaving)} · {short(j.arrives.station)} about{" "}
+            {j.arrives.expected}
+          </p>
+        </>
       )}
-    </>
+      {fromTerminus && i?.position && (
+        <Strip
+          stations={board.stations}
+          from={Math.min(Math.floor(i.position.index), terminusIndex - 3)}
+          to={terminusIndex}
+          marker={i.position.index}
+          markerLabel={`Its train ${where(i.position)}`}
+        />
+      )}
+      <p className="trains-small">
+        <Status j={j} board={board} />
+      </p>
+    </section>
   );
+}
+
+function YourTrain({ j, board, onUnpin }: { j: Journey; board: TrainBoard; onUnpin: () => void }) {
+  const [all, setAll] = useState(false);
+  const left = j.stops.filter((s) => !s.passed);
+  const folded = !all && left.length > 4;
+  const shown = folded ? [...left.slice(0, 3), ...left.slice(-1)] : left;
+  const last = board.stations.length - 1;
+  return (
+    <section className="trains-card trains-yours">
+      <p className="trains-muted trains-small">
+        Your train · the {j.leaves.scheduled} from {short(j.leaves.station)}
+      </p>
+      <p className="trains-big">
+        {short(j.arrives.station)} about{" "}
+        <span className={lateClass(j.late)}>{j.arrives.expected}</span>
+      </p>
+      <p className="trains-muted">
+        {lateText(j.late)} · it {where(j.position)}
+      </p>
+      <Strip
+        stations={board.stations}
+        from={j.direction === "in" ? 0 : last}
+        to={j.direction === "in" ? last : 0}
+        marker={j.leaves.done || j.position.state !== "waiting" ? j.position.index : null}
+      />
+      <ul className="trains-stops">
+        {shown.map((s, k) => (
+          <li key={s.code} className={k === shown.length - 1 ? "end" : ""}>
+            {folded && k === shown.length - 1 && <span className="trains-gap">⋮</span>}
+            <span>{short(s.name)}</span>
+            <span>{s.expected}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="trains-actions">
+        {left.length > 4 && (
+          <button type="button" onClick={() => setAll(!all)}>
+            {all ? "Fewer stops" : "All stops"}
+          </button>
+        )}
+        <button type="button" onClick={onUnpin}>
+          I'm off
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function List({
+  title,
+  journeys,
+  board,
+  now,
+  open,
+  setOpen,
+  onPin,
+  showLeaveHome,
+  running,
+}: {
+  title: string;
+  journeys: Journey[];
+  board: TrainBoard;
+  now: number;
+  open: string | null;
+  setOpen: (code: string | null) => void;
+  onPin: (code: string) => void;
+  showLeaveHome: boolean;
+  running: boolean;
+}) {
+  if (journeys.length === 0) return null;
+  const end = short(journeys[0]?.arrives.station ?? "");
+  const cols = 3 + (showLeaveHome ? 1 : 0);
+  return (
+    <section className="trains-card">
+      <h2>{title}</h2>
+      <table className="trains-table">
+        <thead>
+          <tr>
+            <th>Train</th>
+            <th>{running ? "Now" : "Leaves"}</th>
+            {showLeaveHome && <th>Leave home</th>}
+            <th>{end}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {journeys.flatMap((j) => {
+            const leaveHome = mins(j.leaves.expected, now) - board.driveMinutes;
+            const isOpen = open === j.code;
+            const rows = [
+              <tr
+                key={j.code}
+                className={isOpen ? "open" : ""}
+                onClick={() => setOpen(isOpen ? null : j.code)}
+              >
+                <td>
+                  {j.leaves.scheduled}
+                  <span className="trains-muted trains-small"> {short(j.destination)}</span>
+                </td>
+                <td>
+                  {running ? (
+                    <span className="trains-small">
+                      {short(j.position.label.replace(/^(At|Between) /, ""))}
+                    </span>
+                  ) : (
+                    <span className={lateClass(j.lateLeaving)}>
+                      {j.lateLeaving > 0 ? j.leaves.expected : "On time"}
+                    </span>
+                  )}
+                </td>
+                {showLeaveHome && (
+                  <td className={leaveHome < now ? "trains-muted" : ""}>
+                    {leaveHome < now ? "Too late" : hhmm(leaveHome)}
+                  </td>
+                )}
+                <td className={lateClass(j.late)}>{j.arrives.expected}</td>
+              </tr>,
+            ];
+            if (isOpen) {
+              rows.push(
+                <tr key={`${j.code}-detail`} className="trains-detail-row">
+                  <td colSpan={cols}>
+                    <p className="trains-small">
+                      <Status j={j} board={board} />{" "}
+                      {j.incoming && !j.incoming.arrived && (
+                        <span className="trains-muted">({j.incoming.basis}.)</span>
+                      )}
+                    </p>
+                    <button type="button" onClick={() => onPin(j.code)}>
+                      I'm on this train
+                    </button>
+                  </td>
+                </tr>,
+              );
+            }
+            return rows;
+          })}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- page
+
+function readPin(): string | null {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(PIN_KEY) ?? "null") as {
+      code: string;
+      at: number;
+    } | null;
+    if (raw && Date.now() - raw.at < PIN_HOURS * 3_600_000) return raw.code;
+  } catch {
+    // Nothing stored, or not ours.
+  }
+  return null;
+}
+
+function writePin(code: string | null) {
+  if (code) window.localStorage.setItem(PIN_KEY, JSON.stringify({ code, at: Date.now() }));
+  else window.localStorage.removeItem(PIN_KEY);
 }
 
 export function TrainsView({
@@ -218,10 +399,38 @@ export function TrainsView({
   /** A link to the settings, if the host has them. */
   settings?: ReactNode;
 }) {
-  const [leaving, setLeaving] = useState<Direction>("out");
-  const [filter, setFilter] = useState<Filter>("both");
-  const terminus = short(board?.terminus ?? "terminus");
-  const far = short(board?.far ?? "the other end");
+  const now = useIrishNow();
+  // Mornings towards the far end (Pearse), afternoons back.
+  const [direction, setDirection] = useState<Direction>(() => (now < 14 * 60 ? "out" : "in"));
+  const [pinned, setPinned] = useState<string | null>(readPin);
+  const [open, setOpen] = useState<string | null>(null);
+
+  const pin = (code: string | null) => {
+    writePin(code);
+    setPinned(code);
+    setOpen(null);
+  };
+
+  const yours = board?.journeys.find((j) => j.code === pinned) ?? null;
+  // Once a pinned train has arrived it drops off the board: let it go.
+  const gone = !!pinned && !!board && !board.error && !yours;
+  useEffect(() => {
+    if (gone) {
+      writePin(null);
+      setPinned(null);
+    }
+  }, [gone]);
+
+  const terminus = short(board?.terminus ?? "");
+  const far = short(board?.far ?? "");
+  const mine = board?.journeys.filter((j) => j.direction === direction) ?? [];
+  const waiting = mine.filter((j) => !j.leaves.done);
+  const onTheWay = mine.filter((j) => j.leaves.done && j.code !== pinned);
+  const drive = board?.driveMinutes ?? 0;
+  const homeLeg = direction === "out" && drive > 0;
+  // The next train you can still catch (from the terminus: by when you'd leave home).
+  const next =
+    waiting.find((j) => !homeLeg || mins(j.leaves.expected, now) - drive >= now) ?? waiting[0];
 
   return (
     <div className="trains">
@@ -231,61 +440,78 @@ export function TrainsView({
           Refresh
         </button>
       </div>
+
       {error && <p className="bad">{error}</p>}
       {board?.error && <p className="bad">{board.error}</p>}
       {!board && !error && <p className="trains-muted">Loading…</p>}
 
       {board && !board.error && (
-        <div className="trains-columns">
-          <Section
-            title="Leaving"
-            actions={
-              <Toggle
-                value={leaving}
-                onChange={setLeaving}
-                options={[
-                  { value: "out", label: `${terminus} → ${far}` },
-                  { value: "in", label: `${far} → ${terminus}` },
-                ]}
-              />
-            }
-          >
-            <Departures board={board} direction={leaving} />
-            <p className="trains-muted trains-small">
-              Trains starting at {terminus} can't leave until the train that forms them is in: Kondo
-              takes that train's time leaving {short(board.feeder)}, adds the run and a turnaround.
-            </p>
-          </Section>
+        <>
+          {yours && <YourTrain j={yours} board={board} onUnpin={() => pin(null)} />}
 
-          <Section
-            title="On the line"
-            actions={
-              <Toggle
-                value={filter}
-                onChange={setFilter}
-                options={[
-                  { value: "both", label: "Both" },
-                  { value: "out", label: `▲ ${far}` },
-                  { value: "in", label: `▼ ${terminus}` },
-                ]}
-              />
-            }
-          >
-            {board.stations.length === 0 ? (
-              <p className="trains-muted">
-                No trains running between {far} and {terminus} right now.
-              </p>
-            ) : (
-              <Line board={board} filter={filter} />
-            )}
-          </Section>
-        </div>
+          <fieldset className="trains-toggle">
+            {(["out", "in"] as const).map((d) => (
+              <button
+                type="button"
+                key={d}
+                aria-pressed={direction === d}
+                className={direction === d ? "on" : ""}
+                onClick={() => {
+                  setDirection(d);
+                  setOpen(null);
+                }}
+              >
+                To {d === "out" ? far : terminus}
+              </button>
+            ))}
+          </fieldset>
+
+          {next ? (
+            <NextCard j={next} board={board} now={now} />
+          ) : (
+            <p className="trains-muted">
+              No trains to {direction === "out" ? far : terminus} in the next 90 minutes.
+            </p>
+          )}
+
+          <List
+            title="Next trains"
+            journeys={waiting}
+            board={board}
+            now={now}
+            open={open}
+            setOpen={setOpen}
+            onPin={pin}
+            showLeaveHome={homeLeg}
+            running={false}
+          />
+          <List
+            title="On the way"
+            journeys={onTheWay}
+            board={board}
+            now={now}
+            open={open}
+            setOpen={setOpen}
+            onPin={pin}
+            showLeaveHome={false}
+            running
+          />
+        </>
       )}
+
       {board && (
-        <p className="trains-muted trains-small">
-          Updated {new Date(board.fetchedAt).toLocaleTimeString("en-IE", { timeStyle: "short" })},
-          every 30 seconds. Times from Irish Rail's live data. {settings}
-        </p>
+        <details className="trains-muted trains-small trains-about">
+          <summary>
+            Updated {new Date(board.fetchedAt).toLocaleTimeString("en-IE", { timeStyle: "short" })},
+            every 30 seconds
+          </summary>
+          <p>
+            Live data from Irish Rail, up to 90 minutes ahead. Trains starting at {terminus} can't
+            leave until the train that forms them is in, so Kondo takes that train's time leaving{" "}
+            {short(board.feeder)}, adds the run and a turnaround. "Leave home" allows{" "}
+            {board.driveMinutes} min from your door to the platform. {settings}
+          </p>
+        </details>
       )}
     </div>
   );

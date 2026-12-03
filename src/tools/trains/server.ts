@@ -35,7 +35,8 @@ export const trainsSettings: SettingsSection = {
       key: "travelMinutes",
       label: "Minutes from the station before",
       type: "number",
-      default: 10,
+      default: 9,
+      help: "Bray to Greystones on 3 Dec 2026: 9.2 min median over 16 trains (8.4–13.8).",
       min: 1,
       max: 120,
     },
@@ -47,6 +48,15 @@ export const trainsSettings: SettingsSection = {
       min: 0,
       max: 60,
       help: "Fewest minutes between a train coming in and leaving again. Greystones on 3 Dec 2026: 3–9, usually 4.",
+    },
+    {
+      key: "driveMinutes",
+      label: "Door to platform",
+      type: "number",
+      default: 25,
+      min: 0,
+      max: 240,
+      help: "Minutes from home to the terminus's platform, for “leave home by”.",
     },
   ],
 };
@@ -71,6 +81,7 @@ export default defineTool({
         far: code(v.far),
         travelMinutes: Number(v.travelMinutes),
         turnaroundMinutes: Number(v.turnaroundMinutes),
+        driveMinutes: Number(v.driveMinutes),
       };
     });
 

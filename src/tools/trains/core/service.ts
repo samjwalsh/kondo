@@ -12,6 +12,8 @@ export interface TrainsConfig {
   far: string;
   travelMinutes: number;
   turnaroundMinutes: number;
+  /** Door to the terminus's platform. */
+  driveMinutes: number;
 }
 
 export interface TrainServiceDeps {
@@ -23,9 +25,28 @@ export interface TrainServiceDeps {
 
 /** Fresh enough to reuse. */
 const FRESH_MS = 20_000;
-/** How far ahead the terminus board looks: covers trains leaving the far end in the next hour. */
-const TERMINUS_MINUTES = 120;
-const FAR_MINUTES = 90;
+/** How far ahead boards look. Irish Rail caps this at 90 whatever is asked. */
+const BOARD_MINUTES = 90;
+/** Movements fetched at once, to be gentle with Irish Rail. */
+const PARALLEL = 6;
+
+/** Runs `task` over `items`, at most `limit` at a time; failures come back as errors. */
+async function pool<T, R>(items: T[], limit: number, task: (item: T) => Promise<R>) {
+  const results: (R | Error)[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      try {
+        results[i] = await task(items[i] as T);
+      } catch (error) {
+        results[i] = error instanceof Error ? error : new Error(String(error));
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
 
 export function irishMinutes(date = new Date()): number {
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -81,6 +102,7 @@ export class TrainService {
       feeder: c.feeder,
       far: c.far,
       stations: [],
+      driveMinutes: c.driveMinutes,
       journeys: [],
       fetchedAt: new Date().toISOString(),
       error,
@@ -88,43 +110,33 @@ export class TrainService {
     try {
       if (!c.terminus || !c.feeder || !c.far) throw new Error("Set the station codes in Settings");
       const [terminus, far] = await Promise.all([
-        this.board(c.terminus, TERMINUS_MINUTES),
-        this.board(c.far, FAR_MINUTES),
+        this.board(c.terminus, BOARD_MINUTES),
+        this.board(c.far, BOARD_MINUTES),
       ]);
 
-      // Every train calling at the terminus soon, plus trains at the far end heading
-      // away from the terminus that started beyond the stretch (they've left it).
-      const awayFromTerminus = new Set(
-        terminus.rows.filter((r) => r.locationType === "O").map((r) => r.direction),
-      );
+      // Every train on either board; only those calling at both ends are kept (a
+      // train's route is looked up once a day).
       const candidates = new Map<string, string>();
-      for (const r of terminus.rows) candidates.set(r.code, r.date);
-      for (const r of far.rows) {
-        if (awayFromTerminus.has(r.direction) && !candidates.has(r.code)) {
-          candidates.set(r.code, r.date);
-        }
-      }
-
-      // One train failing to load shouldn't blank the board.
-      const settled = await Promise.allSettled(
-        [...candidates]
-          .filter(([code, date]) => this.onStretch.get(`${code}|${date}`) !== false)
-          .map(async ([code, date]) => {
-            const m = await this.movement(code, date);
-            const codes = new Set(m?.stops.map((s) => s.code));
-            this.onStretch.set(`${code}|${date}`, codes.has(c.terminus) && codes.has(c.far));
-            return m;
-          }),
+      for (const r of [...terminus.rows, ...far.rows]) candidates.set(r.code, r.date);
+      const wanted = [...candidates].filter(
+        ([code, date]) => this.onStretch.get(`${code}|${date}`) !== false,
       );
-      if (this.onStretch.size > 2000) this.onStretch.clear();
-      const movements = settled.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
-      if (settled.length > 0 && movements.length === 0) {
-        const failed = settled.find((s) => s.status === "rejected");
-        throw failed?.reason ?? new Error("Couldn't read any trains");
-      }
+      const results = await pool(wanted, PARALLEL, async ([code, date]) => {
+        const m = await this.movement(code, date);
+        const codes = new Set(m?.stops.map((s) => s.code));
+        this.onStretch.set(`${code}|${date}`, codes.has(c.terminus) && codes.has(c.far));
+        return m;
+      });
+      if (this.onStretch.size > 5000) this.onStretch.clear();
+      const movements = results.filter((m): m is Movement => m !== null && !(m instanceof Error));
+      const failed = results.find((m): m is Error => m instanceof Error);
+      // One train failing to load shouldn't blank the board; all of them failing should.
+      if (failed && !results.some((m) => !(m instanceof Error))) throw failed;
 
       const { stations, journeys } = predict({
-        movements: movements.filter((m): m is Movement => m !== null),
+        movements: movements.filter((m) =>
+          this.onStretch.get(`${m.code}|${candidates.get(m.code)}`),
+        ),
         terminus: c.terminus,
         feeder: c.feeder,
         far: c.far,

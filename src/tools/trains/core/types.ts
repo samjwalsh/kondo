@@ -13,6 +13,12 @@ export interface IncomingTrain {
   arrived: boolean;
   /** How `expected` was worked out, e.g. "left Bray 16:52 + 10 min". */
   basis: string;
+  /** in: it's in. left-feeder: it has left the station before, so the time is firm. */
+  stage: "in" | "left-feeder" | "before-feeder";
+  /** Minutes late getting in. */
+  late: number;
+  /** Where it is now, on the same line as the board's stations; null once it's in. */
+  position: Position | null;
 }
 
 export interface Position {
@@ -47,7 +53,20 @@ export interface Journey {
   incoming: IncomingTrain | null;
   /** Why there's no incoming train, when it starts at the terminus. */
   note: string | null;
+  /** Its stops over the stretch, in the order it runs. */
+  stops: StopTime[];
+  /** Skips some stations of the stretch (e.g. a Rosslare train). */
+  fewerStops: boolean;
   position: Position;
+}
+
+export interface StopTime {
+  code: string;
+  name: string;
+  scheduled: string;
+  /** Actual once it has been there, else expected. */
+  expected: string;
+  passed: boolean;
 }
 
 export interface Station {
@@ -64,6 +83,8 @@ export interface TrainBoard {
   far: string;
   /** Far end first, terminus last. Empty when no train runs the whole stretch right now. */
   stations: Station[];
+  /** Door to the terminus's platform, for "leave home by". */
+  driveMinutes: number;
   /** Trains on or about to run the stretch, both ways, soonest first. Gone once they arrive. */
   journeys: Journey[];
   fetchedAt: string;
