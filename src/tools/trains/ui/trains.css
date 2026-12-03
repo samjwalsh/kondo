@@ -167,6 +167,22 @@
 .trains-pin.in {
   left: 50%;
 }
+@media (max-width: 600px) {
+  .trains-station {
+    font-size: 0.78rem;
+  }
+  .trains-lanes {
+    left: 150px;
+  }
+  .trains-chip {
+    font-size: 0.72rem;
+    padding: 1px 6px;
+  }
+  .trains-pin.in {
+    left: auto;
+    right: 0;
+  }
+}
 .trains-chip.picked {
   box-shadow: 0 0 0 2px var(--t-accent);
 }
