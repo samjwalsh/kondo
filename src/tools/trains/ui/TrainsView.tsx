@@ -104,8 +104,10 @@ function Strip({
   const nearest = marker === null ? null : Math.round(marker);
   const labelled = new Set([lo, hi]);
   if (shown.length <= 4) for (let i = lo; i <= hi; i++) labelled.add(i);
-  else if (nearest !== null && Math.abs(nearest - lo) >= 2 && Math.abs(hi - nearest) >= 2) {
-    labelled.add(nearest);
+  else if (nearest !== null) {
+    // Only where it won't run into the end labels.
+    const f = (nearest - lo) / (hi - lo);
+    if (f >= 0.3 && f <= 0.7) labelled.add(nearest);
   }
   const edge = (i: number) => {
     const left = reversed ? hi : lo;
@@ -143,7 +145,8 @@ function Status({ j, board }: { j: Journey; board: TrainBoard }) {
   if (!j.startsAtTerminus) {
     return (
       <>
-        Coming from {short(j.origin)}: it {where(j.position)}.
+        It {where(j.position)}
+        {j.position.label.includes(short(j.origin)) ? "" : ` (from ${short(j.origin)})`}.
         {j.fewerStops ? " Doesn't stop everywhere." : ""}
       </>
     );
