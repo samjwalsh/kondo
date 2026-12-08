@@ -5,6 +5,7 @@ import type { GrabRecord } from "../src/server/integrations/arr.js";
 import type { Torrent, TorrentFile } from "../src/server/integrations/qbittorrent.js";
 import {
   blockedFiles,
+  checkReplacements,
   DEFAULT_BLOCKED,
   runCheck,
   type StuckRules,
@@ -37,6 +38,8 @@ const FAKE: Torrent = {
   downloaded: 1.1e9,
   timeActive: 3600,
   private: false,
+  seeds: 5,
+  availability: 5,
 };
 const REAL: Torrent = { ...FAKE, hash: "aa11", name: "NCIS.S20.1080p.AMZN.WEB-DL" };
 const MINE: Torrent = { ...FAKE, hash: "bb22", name: "Some installer", category: "" };
@@ -45,7 +48,8 @@ const OFF: StuckRules = {
   mode: "off",
   metadataMinutes: 60,
   noProgressHours: 6,
-  leavePrivate: true,
+  noSeedsHours: 1,
+  privateMode: "replace",
 };
 
 function setup(
@@ -76,12 +80,14 @@ function setup(
     sourceTitle: FAKE.name,
     what: "NCIS S24E04",
     indexer: "Nyaa.si (Prowlarr)",
+    items: [501],
   };
   const deps = {
     store,
     qbittorrent: {
       torrents: async () => options.torrents ?? [FAKE, REAL, MINE],
       files: async (hash: string) => files[hash] ?? [],
+      trackerWorking: async (_hash: string) => true,
       deleteWithFiles: async (hashes: string[]) => void calls.push(`delete ${hashes.join()}`),
     },
     arrs: [
@@ -96,6 +102,10 @@ function setup(
         markFailed: async (id: number) => {
           if (options.markFailedError) throw options.markFailedError;
           calls.push(`markFailed ${id}`);
+        },
+        replaceKeepingDownload: async (hash: string) => {
+          calls.push(`replace ${hash}`);
+          return true;
         },
       },
     ],
@@ -125,6 +135,7 @@ describe("fake downloads", () => {
       fakes: 1,
       stuck: 0,
       removed: 0,
+      replaced: 0,
       failed: 0,
       left: { fakes: 1, stuck: 0 },
     });
@@ -193,7 +204,8 @@ const RULES: StuckRules = {
   mode: "remove",
   metadataMinutes: 60,
   noProgressHours: 6,
-  leavePrivate: true,
+  noSeedsHours: 1,
+  privateMode: "replace",
 };
 
 describe("stuck downloads", () => {
@@ -246,14 +258,14 @@ describe("stuck downloads", () => {
     expect(t.store.entries({ limit: 1 })[0]?.problem).toBe("No progress for 7 hours at 42%");
   });
 
-  it("leaves private-tracker downloads, finished ones and queued ones alone", async () => {
+  it("can leave private-tracker downloads alone, and always leaves finished ones and queued ones alone", async () => {
     const t = setup("remove", {
       torrents: [
         { ...NO_FILE_LIST, hash: "p1", private: true },
         { ...NO_FILE_LIST, hash: "q1", state: "queuedDL" },
         { ...NO_FILE_LIST, hash: "s1", state: "stalledUP", progress: 1 },
       ],
-      stuck: RULES,
+      stuck: { ...RULES, privateMode: "leave" },
     });
     expect(await runCheck(job, t.deps)).toMatchObject({ stuck: 0 });
     expect(t.calls).toEqual([]);
@@ -269,5 +281,99 @@ describe("stuck downloads", () => {
     expect(result).toMatchObject({ fakes: 0, stuck: 1, removed: 0, left: { stuck: 1 } });
     expect(t.calls).toEqual([]);
     expect(t.store.entries({ limit: 10 })).toMatchObject([{ kind: "stuck", action: "found" }]);
+  });
+
+  it("replaces a stuck private download once, without ever deleting it", async () => {
+    let now = Date.parse("2026-12-08T00:00:00Z");
+    const t = setup("remove", {
+      torrents: [{ ...STALLED, private: true, seeds: 0, availability: 0.42 }],
+      stuck: RULES,
+      now: () => now,
+    });
+    await runCheck(job, t.deps);
+    now += 5 * HOUR; // the one-hour rule is for public downloads
+    await runCheck(job, t.deps);
+    expect(t.calls).toEqual([]);
+    now += HOUR;
+    expect(await runCheck(job, t.deps)).toMatchObject({
+      replaced: 1,
+      removed: 0,
+      left: { stuck: 0 },
+    });
+    now += 12 * HOUR;
+    await runCheck(job, t.deps);
+    expect(t.calls).toEqual([`replace ${STALLED.hash}`]);
+    expect(t.store.replacements()).toMatchObject([{ what: "NCIS S24E04", items: [501] }]);
+  });
+
+  it("gives up after an hour when nobody has the missing pieces", async () => {
+    let now = Date.parse("2026-12-08T00:00:00Z");
+    let torrent: Torrent = STALLED;
+    let working = true;
+    const t = setup("remove", { stuck: RULES, now: () => now });
+    t.deps.qbittorrent.torrents = async () => [torrent];
+    t.deps.qbittorrent.trackerWorking = async () => working;
+    await runCheck(job, t.deps);
+
+    // Seeds gone after two quiet hours: the hour starts now, not back then.
+    now += 2 * HOUR;
+    torrent = { ...STALLED, seeds: 0, availability: 0.99 };
+    expect(await runCheck(job, t.deps)).toMatchObject({ stuck: 0 });
+
+    // No tracker answers either: our connection may be down, so the hour starts again after it.
+    now += HOUR;
+    working = false;
+    expect(await runCheck(job, t.deps)).toMatchObject({ stuck: 0 });
+    working = true;
+    expect(await runCheck(job, t.deps)).toMatchObject({ stuck: 0 });
+
+    now += HOUR;
+    expect(await runCheck(job, t.deps)).toMatchObject({ stuck: 1, removed: 1 });
+    expect(t.calls).toEqual(["markFailed 88", `delete ${STALLED.hash}`]);
+  });
+
+  it("says once when no other release was grabbed within an hour", async () => {
+    const t = setup("remove");
+    const at = Date.parse("2026-12-08T00:00:00Z");
+    for (const [hash, item] of [
+      ["a", 1],
+      ["b", 2],
+    ] as const) {
+      t.store.addReplacement({
+        hash,
+        app: "radarr",
+        what: `Film ${item}`,
+        items: [item],
+        at: new Date(at).toISOString(),
+      });
+    }
+    const told: string[] = [];
+    let down = true;
+    const check = (now: number) =>
+      checkReplacements({
+        store: t.store,
+        arrs: [
+          {
+            app: "radarr",
+            name: "Radarr",
+            configured: () => true,
+            stillMissing: async (ids) => ids.filter((id) => id === 2),
+          },
+        ],
+        tell: async (text) => {
+          if (down) throw new Error("Telegram is down");
+          told.push(text);
+        },
+        warn: () => {},
+        now,
+      });
+    await check(at + HOUR / 2);
+    expect(t.store.replacements()).toHaveLength(2);
+    await check(at + HOUR);
+    expect(t.store.replacements()).toMatchObject([{ hash: "b" }]);
+    down = false;
+    await check(at + HOUR);
+    await check(at + 2 * HOUR);
+    expect(told).toEqual([expect.stringMatching(/^⚠️ Film 2: Radarr hasn't found another/)]);
   });
 });

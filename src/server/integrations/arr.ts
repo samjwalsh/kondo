@@ -34,6 +34,8 @@ export function arrSettings(app: ArrApp): SettingsSection {
 interface RawHistory {
   id: number;
   sourceTitle: string;
+  episodeId?: number;
+  movieId?: number;
   data?: { indexer?: string };
   series?: { title: string };
   episode?: { seasonNumber: number; episodeNumber: number };
@@ -47,6 +49,8 @@ export interface GrabRecord {
   /** e.g. "NCIS S24E04" or a movie title. */
   what: string;
   indexer: string | null;
+  /** The episodes (Sonarr) or movie (Radarr) it was grabbed for. */
+  items: number[];
 }
 
 /** A monitored episode or movie that has no file yet. */
@@ -209,12 +213,14 @@ export class ArrClient {
   /** The record of when a download was grabbed, by the download client's id (torrent hash). */
   async grabOf(downloadId: string): Promise<GrabRecord | null> {
     const page = await this.get<{ records?: RawHistory[] }>(
-      `/history?downloadId=${encodeURIComponent(downloadId.toUpperCase())}&eventType=1&pageSize=5&${
+      `/history?downloadId=${encodeURIComponent(downloadId.toUpperCase())}&eventType=1&pageSize=200&${
         this.app === "sonarr" ? "includeSeries=true&includeEpisode=true" : "includeMovie=true"
       }`,
     );
-    const r = page.records?.[0];
+    const records = page.records ?? [];
+    const r = records[0];
     if (!r) return null;
+    const items = records.map((x) => (this.app === "sonarr" ? x.episodeId : x.movieId));
     const episode =
       r.episode && r.series
         ? episodeName(r.series.title, r.episode.seasonNumber, r.episode.episodeNumber)
@@ -224,6 +230,7 @@ export class ArrClient {
       sourceTitle: r.sourceTitle,
       what: episode ?? r.movie?.title ?? r.series?.title ?? r.sourceTitle,
       indexer: r.data?.indexer ?? null,
+      items: [...new Set(items.filter((id): id is number => typeof id === "number"))],
     };
   }
 
@@ -233,6 +240,45 @@ export class ArrClient {
    */
   async markFailed(historyId: number): Promise<void> {
     await this.post(`/history/failed/${historyId}`, {});
+  }
+
+  /**
+   * Gives up on a download but leaves it in the download client: the release is blocklisted,
+   * Sonarr/Radarr search for another one and stop following this one. False if it isn't in
+   * their queue.
+   */
+  async replaceKeepingDownload(downloadId: string): Promise<boolean> {
+    const page = await this.get<{ records?: { id: number; downloadId?: string }[] }>(
+      "/queue?pageSize=1000",
+    );
+    // A season pack has one queue item per episode; removing any of them covers the download.
+    const item = page.records?.find(
+      (r) => r.downloadId?.toUpperCase() === downloadId.toUpperCase(),
+    );
+    if (!item) return false;
+    await request(
+      this.url(
+        `/queue/${item.id}?removeFromClient=false&blocklist=true&skipRedownload=false&changeCategory=false`,
+      ),
+      { method: "DELETE", headers: this.headers() },
+    );
+    return true;
+  }
+
+  /** Which of these episodes or movies are still wanted: monitored, no file, not downloading. */
+  async stillMissing(ids: number[]): Promise<number[]> {
+    if (ids.length === 0) return [];
+    const wanted = new Set(ids);
+    const all =
+      this.app === "sonarr"
+        ? await this.get<{ id: number; monitored: boolean; hasFile?: boolean }[]>(
+            `/episode?${ids.map((id) => `episodeIds=${id}`).join("&")}`,
+          )
+        : await this.get<RawMovie[]>("/movie");
+    const queued = await this.queuedIds();
+    return all
+      .filter((i) => wanted.has(i.id) && i.monitored && !i.hasFile && !queued.has(i.id))
+      .map((i) => i.id);
   }
 
   /**

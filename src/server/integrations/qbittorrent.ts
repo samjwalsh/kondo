@@ -41,6 +41,10 @@ export interface Torrent {
   timeActive: number;
   /** From a private tracker; null until qBittorrent has the metadata. */
   private: boolean | null;
+  /** Seeds connected right now. */
+  seeds: number;
+  /** Copies of the torrent among us and the connected peers; below 1, pieces are missing. */
+  availability: number;
 }
 
 export interface TorrentFile {
@@ -111,6 +115,8 @@ export class QbittorrentClient {
       downloaded: number;
       time_active: number;
       private?: boolean | null;
+      num_seeds?: number;
+      availability?: number;
     }[];
     return raw.map((t) => ({
       hash: t.hash,
@@ -123,6 +129,9 @@ export class QbittorrentClient {
       downloaded: t.downloaded,
       timeActive: t.time_active,
       private: t.private ?? null,
+      seeds: t.num_seeds ?? 0,
+      // qBittorrent says -1 when it doesn't know.
+      availability: t.availability ?? -1,
     }));
   }
 
@@ -133,6 +142,14 @@ export class QbittorrentClient {
       size: f.size,
       priority: f.priority,
     }));
+  }
+
+  /** Whether any of the torrent's trackers answers (2) or is being asked (3) right now. */
+  async trackerWorking(hash: string): Promise<boolean> {
+    const response = await this.call(`/torrents/trackers?hash=${encodeURIComponent(hash)}`);
+    const trackers = (await response.json()) as { url: string; status: number }[];
+    // DHT, PeX and LSD are listed as "** [DHT] **" and always count as working.
+    return trackers.some((t) => !t.url.startsWith("**") && (t.status === 2 || t.status === 3));
   }
 
   /** Removes torrents and their files from disk. */

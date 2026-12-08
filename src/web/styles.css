@@ -820,7 +820,8 @@ table.tracks .badge {
 .log-detail {
   margin: 2px 0 0;
 }
-.pill.fake.removed {
+.pill.fake.removed,
+.pill.fake.replaced {
   color: var(--good);
 }
 .pill.fake.found {

@@ -384,12 +384,22 @@ download as **stuck** when it is running (not stopped or queued) and either
 - hasn't downloaded another byte for **6 hours**. qBittorrent has no "last progress" time, so
   Kondo stores each unfinished download's byte count and when it last changed
   (`downloads_progress`); a download that is stopped, queued, finished or removed is
-  forgotten, so its clock starts again when it resumes.
+  forgotten, so its clock starts again when it resumes; or
+- (public only) has had no connected seeds and less than one full copy among its peers for
+  **1 hour**, without downloading anything. A tracker must answer at every check in that hour:
+  while the VPN is down, or just after a restart, every download looks like this.
 
-Stuck downloads are handled exactly like fakes: grab marked failed in Sonarr/Radarr
-(blocklist + search again), then deleted. Private-tracker downloads are left alone by default
-(hit-and-run rules); a magnet without its file list doesn't know yet whether it's private, but
+Stuck public downloads are handled exactly like fakes: grab marked failed in Sonarr/Radarr
+(blocklist + search again), then deleted. Private-tracker downloads are never deleted for being
+stuck (hit-and-run rules). After the 6 hours Kondo removes them from the Sonarr/Radarr queue with
+`removeFromClient=false&blocklist=true`, which searches again but leaves the torrent in
+qBittorrent (tested with Radarr 7.0.3, "Remove Failed" on); each is replaced once, and a setting
+leaves them alone instead. A magnet without its file list doesn't know yet whether it's private, but
 private-tracker grabs arrive as `.torrent` files, so they always have one.
+
+Each replacement of a stuck download sends a Telegram message. An hour later Kondo checks the
+episodes or film it was for; if any is still monitored, without a file and not in the queue, a
+second message says a person may need to pick a release.
 
 Not done outside Kondo, because each would also cost genuine releases: a higher minimum
 seeder count (fake swarms report plenty of seeders anyway), or rejecting the `RARBG` group
@@ -429,8 +439,7 @@ when it was first seen. It reports a problem only once it has lasted:
 Why a day: anything that can sort itself out does so well within it. A new episode turns up
 within hours (RSS plus the 2-hour delay profile), and Kondo's Downloads tool clears a stuck
 public download within 6 hours, after which Sonarr/Radarr try another release. What's left after
-a day is a stuck private-tracker download (the Downloads tool never touches those), a release
-that doesn't exist, or a loop of attempts that keep failing. A download in progress doesn't
+a day is a stuck download the Downloads tool is set to leave alone, a release that doesn't exist, or a loop of attempts that keep failing. A download in progress doesn't
 stop the clock, so stall → fail → another attempt → stall still gets reported. Films only count
 from their digital or disc release: Seerr adds them with "in cinemas" availability, and nothing
 can be downloaded before then. (The Missing tool searches 20 items a day, so while it has a

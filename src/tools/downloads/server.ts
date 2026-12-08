@@ -1,8 +1,8 @@
 import { defineTool } from "../../server/core/tools.js";
 import { errorMessage } from "../../server/integrations/http.js";
 import type { SettingsSection } from "../../shared/settings.js";
-import { type CheckResult, DEFAULT_BLOCKED, runCheck } from "./check.js";
-import type { DownloadsMode, DownloadsStatus } from "./shared.js";
+import { type CheckResult, checkReplacements, DEFAULT_BLOCKED, runCheck } from "./check.js";
+import type { DownloadsMode, DownloadsStatus, PrivateMode } from "./shared.js";
 import { DownloadsStore, migrations } from "./store.js";
 
 export const downloadsSettings: SettingsSection = {
@@ -81,11 +81,34 @@ export const downloadsSettings: SettingsSection = {
       help: "Counted from when Kondo last saw the download get further; stopped and queued time doesn't count.",
     },
     {
-      key: "stuckLeavePrivate",
-      label: "Leave private-tracker downloads alone",
+      key: "stuckNoSeedsHours",
+      label: "Stuck if no seeds and no full copy for (hours)",
+      type: "number",
+      default: 1,
+      min: 1,
+      max: 720,
+      help: "Public downloads only: nobody connected has the missing pieces, and nothing was downloaded in that time.",
+    },
+    {
+      key: "stuckPrivate",
+      label: "Stuck downloads from private trackers",
+      type: "select",
+      default: "replace",
+      options: [
+        { value: "leave", label: "Leave alone" },
+        {
+          value: "replace",
+          label: "Replace: blocklist and search again, but keep the torrent in qBittorrent",
+        },
+      ],
+      help: "Never deleted, because of hit-and-run rules. Only applies when stuck downloads are set to Remove.",
+    },
+    {
+      key: "stuckTexts",
+      label: "Telegram message when a stuck download is replaced",
       type: "boolean",
       default: true,
-      help: "Private trackers have hit-and-run rules, and their downloads rarely stall for good.",
+      help: "And another if Sonarr/Radarr haven't grabbed a different release an hour later.",
     },
   ],
 };
@@ -125,11 +148,22 @@ export default defineTool({
       title: () => "Look for fake and stuck downloads",
       run: async (job) => {
         const v = ctx.settings.values("downloads");
+        const { sonarr, radarr, telegram } = ctx.integrations;
+        const texts = v.stuckTexts !== false && telegram.configured();
+        const replaced: string[] = [];
+        const tellReplaced = async () => {
+          if (!texts || replaced.length === 0) return;
+          try {
+            await telegram.send(replaced.join("\n\n"));
+          } catch (error) {
+            job.log(`Couldn't send the Telegram message: ${errorMessage(error)}`, "warn");
+          }
+        };
         try {
           const result = await runCheck(job, {
             store,
             qbittorrent: qb,
-            arrs: [ctx.integrations.sonarr, ctx.integrations.radarr],
+            arrs: [sonarr, radarr],
             mode: mode(),
             categories: lines(v.categories),
             extensions: lines(v.extensions),
@@ -137,8 +171,26 @@ export default defineTool({
               mode: stuckMode(),
               metadataMinutes: Number(v.stuckMetadataMinutes),
               noProgressHours: Number(v.stuckHours),
-              leavePrivate: v.stuckLeavePrivate !== false,
+              noSeedsHours: Number(v.stuckNoSeedsHours),
+              privateMode: String(v.stuckPrivate) as PrivateMode,
             },
+            onReplaced: (r, why, kept) => {
+              const app = r.app === "sonarr" ? "Sonarr" : "Radarr";
+              replaced.push(
+                `🔁 ${r.what}: download stalled (${why}). ${app} is looking for another release.${
+                  kept ? " The old one stays in qBittorrent (private tracker)." : ""
+                }`,
+              );
+            },
+          });
+          await checkReplacements({
+            store,
+            arrs: [sonarr, radarr],
+            tell: async (text) => {
+              job.log(text, "warn");
+              if (texts) await telegram.send(text);
+            },
+            warn: (text) => job.log(text, "warn"),
           });
           store.saveCheck({
             at: new Date().toISOString(),
@@ -156,6 +208,8 @@ export default defineTool({
             error: errorMessage(error),
           });
           throw error;
+        } finally {
+          await tellReplaced();
         }
       },
     });
@@ -226,6 +280,14 @@ export default defineTool({
         const names = removed.map((e) => e.what ?? e.name).slice(0, 5);
         const more = removed.length > 5 ? ` and ${removed.length - 5} more` : "";
         out.push(`Removed ${removed.length} ${kind}: ${names.join(", ")}${more}`);
+      }
+      const replaced = recent.filter((e) => e.action === "replaced");
+      if (replaced.length > 0) {
+        const names = replaced.map((e) => e.what ?? e.name).slice(0, 5);
+        const more = replaced.length > 5 ? ` and ${replaced.length - 5} more` : "";
+        out.push(
+          `Replaced ${replaced.length} stuck (kept in qBittorrent): ${names.join(", ")}${more}`,
+        );
       }
       const waiting = waitingText(status().waiting);
       if (waiting) out.push(`Still in qBittorrent: ${waiting}`);

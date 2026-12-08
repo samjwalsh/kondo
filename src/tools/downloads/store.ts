@@ -1,5 +1,5 @@
 import type { Db, Migration } from "../../server/core/db.js";
-import type { CheckInfo, FakeAction, FakeEntry } from "./shared.js";
+import type { CheckInfo, FakeAction, FakeEntry, Replacement } from "./shared.js";
 
 export const migrations: Migration[] = [
   {
@@ -32,6 +32,21 @@ export const migrations: Migration[] = [
         hash TEXT PRIMARY KEY,
         downloaded INTEGER NOT NULL,
         since TEXT NOT NULL
+      );
+    `,
+  },
+  {
+    version: 3,
+    sql: `
+      -- Since when the download has had no seeds and too few pieces among its peers.
+      ALTER TABLE downloads_progress ADD COLUMN hopeless_since TEXT;
+      -- Replaced downloads, until Kondo has checked that another release was grabbed.
+      CREATE TABLE downloads_replacements (
+        hash TEXT PRIMARY KEY,
+        app TEXT NOT NULL,
+        what TEXT NOT NULL,
+        items TEXT NOT NULL,
+        at TEXT NOT NULL
       );
     `,
   },
@@ -106,19 +121,60 @@ export class DownloadsStore {
   }
 
   /** When the download last got further, or null if it hasn't been seen downloading. */
-  progress(hash: string): { downloaded: number; since: string } | null {
+  progress(
+    hash: string,
+  ): { downloaded: number; since: string; hopelessSince: string | null } | null {
     const row = this.db
-      .prepare("SELECT downloaded, since FROM downloads_progress WHERE hash = ?")
+      .prepare("SELECT downloaded, since, hopeless_since FROM downloads_progress WHERE hash = ?")
       .get(hash);
-    return row ? { downloaded: Number(row.downloaded), since: String(row.since) } : null;
+    return row
+      ? {
+          downloaded: Number(row.downloaded),
+          since: String(row.since),
+          hopelessSince: str(row.hopeless_since),
+        }
+      : null;
   }
 
+  /** Also clears how long it has been hopeless. */
   saveProgress(hash: string, downloaded: number, since: string): void {
     this.db
       .prepare(
         "INSERT OR REPLACE INTO downloads_progress (hash, downloaded, since) VALUES (?, ?, ?)",
       )
       .run(hash, downloaded, since);
+  }
+
+  setHopelessSince(hash: string, since: string | null): void {
+    this.db
+      .prepare("UPDATE downloads_progress SET hopeless_since = ? WHERE hash = ?")
+      .run(since, hash);
+  }
+
+  addReplacement(r: Replacement): void {
+    this.db
+      .prepare(
+        "INSERT OR REPLACE INTO downloads_replacements (hash, app, what, items, at) VALUES (?, ?, ?, ?, ?)",
+      )
+      .run(r.hash, r.app, r.what, JSON.stringify(r.items), r.at);
+  }
+
+  /** Replaced downloads whose replacement hasn't been checked yet. */
+  replacements(): Replacement[] {
+    return this.db
+      .prepare("SELECT * FROM downloads_replacements ORDER BY at")
+      .all()
+      .map((r) => ({
+        hash: String(r.hash),
+        app: String(r.app) as Replacement["app"],
+        what: String(r.what),
+        items: JSON.parse(String(r.items)) as number[],
+        at: String(r.at),
+      }));
+  }
+
+  dropReplacement(hash: string): void {
+    this.db.prepare("DELETE FROM downloads_replacements WHERE hash = ?").run(hash);
   }
 
   /** Forgets every download except these (finished, stopped, removed). */

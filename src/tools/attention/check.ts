@@ -197,8 +197,8 @@ export function isDue(
   now: number,
 ): boolean {
   const age = now - Date.parse(item.firstSeen);
-  // Kondo's Downloads tool clears stuck public downloads within hours; what's left after the
-  // longer wait is one it won't touch (a private tracker) or keeps coming back.
+  // Kondo's Downloads tool replaces stuck downloads within hours; what's left after the longer
+  // wait is one it's set to leave alone, or one that keeps coming back.
   if (item.kind === "not-found" || item.kind === "replace" || item.kind === "stalled")
     return age >= limits.stuckDays * 24 * HOUR;
   if (item.kind === "service") return age >= SERVICE_GRACE_MS;
