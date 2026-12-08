@@ -22,7 +22,8 @@ const MODE: Record<DownloadsStatus["mode"], string> = {
 const ACTION: Record<FakeEntry["action"], string> = {
   found: "Found",
   removed: "Removed",
-  error: "Couldn't remove",
+  replaced: "Replaced",
+  error: "Failed",
 };
 
 export function DownloadsPage() {
@@ -52,7 +53,8 @@ export function DownloadsPage() {
         Fake releases carry a program (e.g. “Episode.exe”) instead of the video; stuck downloads
         never get their file list or stop getting further (often a fake swarm with no real seed).
         Sonarr and Radarr don't search again in either case, so the episode stays missing. Kondo
-        checks each of their downloads in qBittorrent to find them.
+        checks each of their downloads in qBittorrent to find them. Stuck downloads from private
+        trackers are never deleted, only replaced.
       </p>
       {message && <p className="muted small">{message}</p>}
 

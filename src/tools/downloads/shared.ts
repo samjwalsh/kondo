@@ -5,8 +5,25 @@ export type DownloadsMode = "off" | "report" | "remove";
 /** fake: carries a program instead of the video; stuck: stopped getting anywhere. */
 export type ProblemKind = "fake" | "stuck";
 
-/** found: seen in report-only mode; removed: blocklisted and deleted; error: removal failed. */
-export type FakeAction = "found" | "removed" | "error";
+/**
+ * found: seen, nothing changed; removed: blocklisted and deleted; replaced: blocklisted but left
+ * in qBittorrent (private trackers); error: removing or replacing it failed.
+ */
+export type FakeAction = "found" | "removed" | "replaced" | "error";
+
+/** What to do with stuck downloads from private trackers. */
+export type PrivateMode = "leave" | "replace";
+
+/** A stuck download Sonarr/Radarr were told to replace. */
+export interface Replacement {
+  hash: string;
+  app: "sonarr" | "radarr";
+  /** e.g. "NCIS S24E04", or "NCIS S20E01 and 9 more" for a season pack. */
+  what: string;
+  /** Episode or movie ids. */
+  items: number[];
+  at: string;
+}
 
 export interface FakeEntry {
   id: number;
