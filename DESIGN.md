@@ -567,6 +567,24 @@ Manager) with forward authentication in front, like the other services. Direct
 access on the LAN port is deliberately left open (trusted network).
 Sonarr/Radarr webhooks call the VM directly on the LAN with a shared secret.
 
+## Wake
+
+Switches computers on with wake-on-LAN, so a PC at home can be woken from anywhere
+Kondo can be opened (e.g. before connecting to it with RustDesk). Magic packets
+are broadcast, so they only reach the sender's own network; Kondo is always on and
+sits on the home LAN, which makes it the natural sender.
+
+- **Settings → Wake:** one computer per line, `Name, MAC, IP` (IP optional), and
+  the UDP port (default 9).
+- **Sending:** the 102-byte magic packet (6 × `ff`, then the MAC 16 times) goes to
+  the device's /24 broadcast address and to `255.255.255.255`, three times over,
+  using Node's `dgram`. No new dependencies, no root needed.
+- **On or off:** Kondo pings each computer with an IP every minute. After a wake it
+  pings every 5 s for up to 3 min and shows "woke after …" or "didn't answer".
+  State is in memory only; nothing to store.
+- The computer itself needs wake-on-LAN on in its BIOS (and ErP/deep power-off
+  disabled) and on its network card (`nmcli … 802-3-ethernet.wake-on-lan magic`).
+
 ## Stack (proposal)
 
 - TypeScript throughout; Node 24 LTS installed privately under `/opt/kondo/node`.
