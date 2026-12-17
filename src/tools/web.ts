@@ -10,6 +10,7 @@ import { PlexUpdatePage } from "./plexupdate/web.js";
 import { RequestsPage } from "./requests/web.js";
 import { TrainsPage } from "./trains/web.js";
 import { TranscodePage } from "./transcode/web.js";
+import { WakePage } from "./wake/web.js";
 
 export const toolPages: Record<string, ComponentType> = {
   attention: AttentionPage,
@@ -20,5 +21,6 @@ export const toolPages: Record<string, ComponentType> = {
   plexupdate: PlexUpdatePage,
   ips: IpsPage,
   trains: TrainsPage,
+  wake: WakePage,
   diagnostics: DiagnosticsPage,
 };
