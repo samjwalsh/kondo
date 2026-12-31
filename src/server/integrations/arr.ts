@@ -110,6 +110,40 @@ interface RawQueue {
   movie?: { title: string; year?: number };
 }
 
+interface RawBlocked extends RawQueue {
+  downloadId?: string;
+  movie?: { id: number; title: string; year?: number };
+}
+
+interface RawImportFile {
+  path: string;
+  name?: string;
+  quality?: unknown;
+  languages?: unknown;
+  releaseGroup?: string;
+  indexerFlags?: number;
+}
+
+const plain = (text: string) =>
+  ` ${text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()} `;
+
+/** The one file in a pack named for this movie ("the hunger games 2012"), or null. */
+export function pickMovieFile(
+  files: RawImportFile[],
+  title: string,
+  year: number | undefined,
+): RawImportFile | null {
+  if (!year) return null;
+  const wanted = plain(`${title} ${year}`);
+  const matches = files.filter((f) =>
+    plain(f.name ?? f.path.split("/").pop() ?? "").includes(wanted),
+  );
+  return matches.length === 1 ? (matches[0] ?? null) : null;
+}
+
 interface RawProfile {
   id: number;
   upgradeAllowed: boolean;
@@ -263,6 +297,52 @@ export class ArrClient {
       { method: "DELETE", headers: this.headers() },
     );
     return true;
+  }
+
+  /**
+   * Radarr only: a collection pack ("The Hunger Games Collection") is grabbed for one movie, but
+   * Radarr won't import it by itself ("Manual Import required"). Imports the one file that is
+   * that movie, picked by title and year in its name, and leaves the rest of the pack alone.
+   * Returns what was imported; packs with no single clear match are left for a person.
+   */
+  async importFromPacks(): Promise<string[]> {
+    if (this.app !== "radarr") return [];
+    const queue = await this.get<{ records?: RawBlocked[] }>(
+      "/queue?pageSize=1000&includeMovie=true",
+    );
+    const done: string[] = [];
+    const seen = new Set<string>();
+    for (const r of queue.records ?? []) {
+      if (r.trackedDownloadState !== "importBlocked" || !r.downloadId || !r.movie?.id) continue;
+      const asked = (r.statusMessages ?? []).some((m) =>
+        (m.messages ?? []).some((t) => t.includes("Manual Import required")),
+      );
+      const key = `${r.downloadId}:${r.movie.id}`;
+      if (!asked || seen.has(key)) continue;
+      seen.add(key);
+      const files = await this.get<RawImportFile[]>(
+        `/manualimport?downloadId=${encodeURIComponent(r.downloadId)}&filterExistingFiles=false`,
+      );
+      const file = pickMovieFile(files, r.movie.title, r.movie.year);
+      if (!file) continue;
+      await this.post("/command", {
+        name: "ManualImport",
+        importMode: "auto",
+        files: [
+          {
+            path: file.path,
+            movieId: r.movie.id,
+            quality: file.quality,
+            languages: file.languages,
+            releaseGroup: file.releaseGroup,
+            downloadId: r.downloadId,
+            indexerFlags: file.indexerFlags ?? 0,
+          },
+        ],
+      });
+      done.push(`${r.movie.title}${r.movie.year ? ` (${r.movie.year})` : ""}`);
+    }
+    return done;
   }
 
   /** Which of these episodes or movies are still wanted: monitored, no file, not downloading. */

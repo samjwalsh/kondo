@@ -104,6 +104,13 @@ export const downloadsSettings: SettingsSection = {
       help: "Never deleted, because of hit-and-run rules. Only applies when stuck downloads are set to Remove.",
     },
     {
+      key: "importPacks",
+      label: "Import single movies from collection packs",
+      type: "boolean",
+      default: true,
+      help: "Radarr grabs “The Hunger Games Collection” for one film, then refuses to import it. Kondo imports the file named for that film and leaves the rest of the pack.",
+    },
+    {
       key: "stuckTexts",
       label: "Telegram message when a stuck download is replaced",
       type: "boolean",
@@ -183,6 +190,15 @@ export default defineTool({
               );
             },
           });
+          if (mode() !== "off" && v.importPacks !== false) {
+            try {
+              for (const name of await radarr.importFromPacks()) {
+                job.log(`Imported ${name} from a collection pack`);
+              }
+            } catch (error) {
+              job.log(`Couldn't import from a collection pack: ${errorMessage(error)}`, "warn");
+            }
+          }
           await checkReplacements({
             store,
             arrs: [sonarr, radarr],
