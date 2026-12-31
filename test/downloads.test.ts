@@ -377,3 +377,18 @@ describe("stuck downloads", () => {
     expect(told).toEqual([expect.stringMatching(/^⚠️ Film 2: Radarr hasn't found another/)]);
   });
 });
+
+describe("collection packs", () => {
+  it("picks the one file named for the movie, and nothing when it's unclear", async () => {
+    const { pickMovieFile } = await import("../src/server/integrations/arr.js");
+    const files = [
+      { path: "/p/The.Hunger.Games.Catching.Fire.2013.1080p.mp4" },
+      { path: "/p/The.Hunger.Games.2012.1080p.mp4" },
+      { path: "/p/The.Hunger.Games.Mockingjay.Part.1.2014.1080p.mp4" },
+    ];
+    expect(pickMovieFile(files, "The Hunger Games", 2012)?.path).toBe(files[1]?.path);
+    expect(pickMovieFile(files, "The Hunger Games", 2020)).toBeNull();
+    expect(pickMovieFile([files[1]!, files[1]!], "The Hunger Games", 2012)).toBeNull();
+    expect(pickMovieFile(files, "The Hunger Games", undefined)).toBeNull();
+  });
+});
